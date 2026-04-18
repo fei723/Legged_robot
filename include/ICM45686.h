@@ -1,13 +1,13 @@
-#ifndef ICM42688_H
-#define ICM42688_H
+#ifndef ICM45686_H
+#define ICM45686_H
 
 #include <SPI.h>
 
 // 定义 HSPI 引脚
-#define SCK_PIN   10
-#define MOSI_PIN  8
-#define MISO_PIN  9
-#define CS_PIN    27
+#define SCK_PIN   17
+#define MOSI_PIN  15
+#define MISO_PIN  16
+#define CS_PIN    0
 
 // expected value in UB0_REG_WHO_AM_I reg
 #define WHO_AM_I 0x47 

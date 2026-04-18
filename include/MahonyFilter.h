@@ -1,6 +1,6 @@
 // MahonyFilter.h
-#ifndef __MAHONY_FILTER_H__
-#define __MAHONY_FILTER_H__
+#ifndef MAHONYFILTER_H
+#define MAHONYFILTER_H
 
 class MahonyFilter {
 private:
@@ -22,7 +22,8 @@ public:
     void getQuaternion(float& q0_out, float& q1_out, float& q2_out, float& q3_out);
 };
 
-void quaternionToEuler(float q0, float q1, float q2, float q3, float *roll, float *pitch, float *yaw);
 
+// 四元数转欧拉角函数
+void quaternionToEuler(float q0, float q1, float q2, float q3, float *roll, float *pitch, float *yaw);
 
 #endif
