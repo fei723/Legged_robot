@@ -190,7 +190,7 @@ public:
     }
 
     bool begin() {
-        if (!initICM42688()) return false;
+        if (!initICM45686()) return false;
         initializeFilters();
         return true;
     }
