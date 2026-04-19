@@ -1,155 +1,137 @@
 #include <Arduino.h>
 #include <SPI.h>
+#include "imu_driver.h"
+#include "mahony_filter.h"
+#include "filter.h"
 
-// --- 引脚定义 ---
-#define SCK_PIN   SCK
-#define MOSI_PIN  MOSI
-#define MISO_PIN  MISO
+// --- 硬件定义 ---
 #define CS_PIN    D6
-#define LED_PIN   21
 
-// --- ICM-45686 寄存器地址 ---
-#define REG_ACCEL_DATA_X1  0x00  // 数据起始地址 (Accel X MSB)
-#define REG_PWR_MGMT0      0x10  // 电源及模式管理寄存器
-#define REG_WHO_AM_I       0x72  // 设备 ID 寄存器
+// --- 全局对象 ---
+ICM45686 imu(CS_PIN);
+MahonyFilter mahony;
 
-// --- 预期 WHO_AM_I 值 ---
-#define WHO_AM_I_VAL       0xE9
+// --- 数据共享结构体 ---
+struct SystemData {
+    float roll, pitch, yaw;
+    float ax, ay, az;
+    float gx, gy, gz;
+    // 预留其他接口数据
+    uint16_t rc_channels[8]; 
+} sysData;
 
-// SPI 设置：ICM45686 支持最高 24MHz。此处使用 5MHz，MSB First, SPI Mode 0 
-SPISettings icmSPISettings(5000000, MSBFIRST, SPI_MODE0);
+// 信号量：保护共享数据 (防止读取时刚好在写入)
+SemaphoreHandle_t xDataMutex;
 
-// 向指定寄存器写入 1 个字节
-void writeRegister(uint8_t reg, uint8_t value) {
-  SPI.beginTransaction(icmSPISettings);
-  digitalWrite(CS_PIN, LOW);
-  SPI.transfer(reg & 0x7F);  // 最高位设为 0，表示写操作
-  SPI.transfer(value);
-  digitalWrite(CS_PIN, HIGH);
-  SPI.endTransaction();
-}
+// --- 任务句柄 ---
+TaskHandle_t ImuControlTaskHandle;
+TaskHandle_t CommTaskHandle;
 
-// 从指定寄存器读取 1 个字节
-uint8_t readRegister(uint8_t reg) {
-  SPI.beginTransaction(icmSPISettings);
-  digitalWrite(CS_PIN, LOW);
-  SPI.transfer(reg | 0x80);  // 最高位设为 1，表示读操作
-  uint8_t val = SPI.transfer(0x00);
-  digitalWrite(CS_PIN, HIGH);
-  SPI.endTransaction();
-  return val;
-}
-
-// 连续读取多个字节（Burst Read）
-void readBurst(uint8_t reg, uint8_t* buffer, uint8_t len) {
-  SPI.beginTransaction(icmSPISettings);
-  digitalWrite(CS_PIN, LOW);
-  SPI.transfer(reg | 0x80);  // 最高位设为 1，表示读操作
-  for (uint8_t i = 0; i < len; i++) {
-    buffer[i] = SPI.transfer(0x00);
-  }
-  digitalWrite(CS_PIN, HIGH);
-  SPI.endTransaction();
-}
+// --- 函数原型 ---
+void Task_ImuControl(void *pvParameters);
+void Task_Communication(void *pvParameters);
 
 void setup() {
-  Serial.begin(115200);
-  
-  // LED 引脚初始化
-  pinMode(LED_PIN, OUTPUT);
-  
-  // 片选引脚初始化
-  pinMode(CS_PIN, OUTPUT);
-  digitalWrite(CS_PIN, HIGH);
+    Serial.begin(115200);
+    SPI.begin();
 
-  // 初始化 SPI 总线 (SCK, MISO, MOSI, SS)
-  SPI.begin(SCK_PIN, MISO_PIN, MOSI_PIN, CS_PIN);
-  delay(100);
-
-  // 1. 验证设备连接 (WHO_AM_I)
-  uint8_t whoAmI = readRegister(REG_WHO_AM_I);
-  Serial.print("读取到的 WHO_AM_I: 0x");
-  Serial.println(whoAmI, HEX);
-  
-  if (whoAmI != WHO_AM_I_VAL) {
-    Serial.println("无法连接到 ICM-45686，请检查接线！");
-    while (1) {
-      // 错误状态：LED 快速闪烁
-      digitalWrite(LED_PIN, !digitalRead(LED_PIN));
-      delay(100);
+    // 初始化硬件
+    if (!imu.begin()) {
+        Serial.println("IMU Init Failed!");
+        while (1) delay(10);
     }
-  }
-  Serial.println("ICM-45686 连接成功！");
+    mahony.begin(200.0f); // 设定解算频率为 200Hz
 
-  // 2. 唤醒传感器并进入 Low Noise (LN) 模式
-  // PWR_MGMT0 (0x10) 寄存器： 
-  // [3:2] GYRO_MODE = 11 (LN模式)
-  // [1:0] ACCEL_MODE = 11 (LN模式)
-  // 合计写入 0x0F
-  writeRegister(REG_PWR_MGMT0, 0x0F);
-  delay(50); // 等待传感器稳定
+    // 创建互斥锁
+    xDataMutex = xSemaphoreCreateMutex();
+
+    // --- 创建任务 ---
+    // 任务 1：IMU 与控制 (绑定到 Core 1)
+    xTaskCreatePinnedToCore(
+        Task_ImuControl,      /* 任务函数 */
+        "ImuControl",         /* 任务名称 */
+        4096,                 /* 堆栈大小 */
+        NULL,                 /* 参数 */
+        5,                    /* 优先级 (最高) */
+        &ImuControlTaskHandle,
+        1                     /* 绑定到核心 1 */
+    );
+
+    // 任务 2：通讯与低频事务 (绑定到 Core 0)
+    xTaskCreatePinnedToCore(
+        Task_Communication,
+        "CommTask",
+        4096,
+        NULL,
+        2,                    /* 优先级 (较低) */
+        &CommTaskHandle,
+        0                     /* 绑定到核心 0 */
+    );
 }
 
 void loop() {
-  uint8_t rawData[14];
-  
-  // 连续读取从 0x00 开始的 14 个字节
-  readBurst(REG_ACCEL_DATA_X1, rawData, 14);
+    // 空循环，所有功能都在 FreeRTOS 任务中
+    vTaskDelete(NULL); 
+}
 
-  // 注意：ICM45686 默认为小端模式 (Little Endian)，低字节 LSB 在前，高字节 MSB 在后！
-  // 所以偶数索引(0,2,4...)是低位，奇数索引(1,3,5...)是高位
-  int16_t accel_x = (rawData[1] << 8) | rawData[0];
-  int16_t accel_y = (rawData[3] << 8) | rawData[2];
-  int16_t accel_z = (rawData[5] << 8) | rawData[4];
+// ================= Core 1: 实时计算任务 =================
+void Task_ImuControl(void *pvParameters) {
+    TickType_t xLastWakeTime = xTaskGetTickCount();
+    const TickType_t xFrequency = pdMS_TO_TICKS(5); // 5ms (200Hz)
 
-  int16_t gyro_x  = (rawData[7] << 8) | rawData[6];
-  int16_t gyro_y  = (rawData[9] << 8) | rawData[8];
-  int16_t gyro_z  = (rawData[11] << 8) | rawData[10];
+    for (;;) {
+        // 1. 高频数据采集
+        imu.update();
 
-  int16_t temp    = (rawData[13] << 8) | rawData[12];
+        // 2. 姿态解算 (Mahony)
+        // 转换角速度为 rad/s 并传入更新
+        mahony.update(
+            imu.gyroX * PI / 180.0f, 
+            imu.gyroY * PI / 180.0f, 
+            imu.gyroZ * PI / 180.0f,
+            imu.accelX, imu.accelY, imu.accelZ
+        );
 
-  // 计算真实的物理量 (假设量程为默认的 ±8g 和 ±2000dps，具体换算依据你后续配置的量程而定)
-  // float real_temp = (temp / 128.0) + 25.0;
-  
-  // 1. 定义比例因子 (请根据你实际在寄存器里配置的量程修改！)
-  // 加速度计: 量程 ±8g -> 4096 LSB/g (如果是 ±16g 则是 2048, ±32g 则是 1024)
-  const float ACCEL_SCALE = 4096.0; 
-  
-  // 陀螺仪: 量程 ±2000 dps -> 16.4 LSB/dps (如果是 ±4000dps 则是 8.2)
-  const float GYRO_SCALE = 16.4;    
+        // 3. 将结果存入全局结构体 (加锁)
+        if (xSemaphoreTake(xDataMutex, 0) == pdTRUE) {
+            mahony.getEulerAnglesDegrees(sysData.roll, sysData.pitch, sysData.yaw);
+            sysData.ax = imu.accelX; // 存入其他需要的数据...
+            xSemaphoreGive(xDataMutex);
+        }
 
-  // 2. 转换为真实的物理单位
-  float accel_x_g = accel_x / ACCEL_SCALE;
-  float accel_y_g = accel_y / ACCEL_SCALE;
-  float accel_z_g = accel_z / ACCEL_SCALE;
+        // 4. [预留接口] 底盘控制 / PID 计算
+        // control_update(sysData.roll, sysData.pitch, targets...);
 
-  float gyro_x_dps = gyro_x / GYRO_SCALE;
-  float gyro_y_dps = gyro_y / GYRO_SCALE;
-  float gyro_z_dps = gyro_z / GYRO_SCALE;
+        // 5. 绝对定时延时
+        vTaskDelayUntil(&xLastWakeTime, xFrequency);
+    }
+}
 
-  float temp_c = (temp / 128.0) + 25.0;
+// ================= Core 0: 通讯与异步任务 =================
+void Task_Communication(void *pvParameters) {
+    for (;;) {
+        // 1. [预留接口] 遥控器 Sbus/串口接收
+        // RXsbus_Update();
 
-  // 3. 串口输出人类可读的标准单位数据
-  Serial.print("Accel [g]: X=");
-  Serial.print(accel_x_g, 3); // 保留3位小数
-  Serial.print("  Y=");
-  Serial.print(accel_y_g, 3);
-  Serial.print("  Z=");
-  Serial.print(accel_z_g, 3);
+        // 2. [预留接口] 指令解析 (Command.run)
+        // command_process();
 
-  Serial.print(" | Gyro [dps]: X=");
-  Serial.print(gyro_x_dps, 2); // 保留2位小数
-  Serial.print("  Y=");
-  Serial.print(gyro_y_dps, 2);
-  Serial.print("  Z=");
-  Serial.print(gyro_z_dps, 2);
+        // 3. 定时发送上位机数据 (例如 20Hz)
+        static uint32_t lastPrint = 0;
+        if (millis() - lastPrint > 50) {
+            lastPrint = millis();
+            
+            if (xSemaphoreTake(xDataMutex, portMAX_DELAY) == pdTRUE) {
+                // 发送数据到上位机
+                Serial.printf("roll=%.2f,pitch=%.2f,yaw=%.2f\n", sysData.roll, sysData.pitch, sysData.yaw);
+                xSemaphoreGive(xDataMutex);
+            }
+        }
 
-  Serial.print(" | Temp [°C]: ");
-  Serial.println(temp_c, 2);
+        // 4. [预留接口] 电池/状态监测
+        // battery_monitor();
 
-  // 翻转 LED 引脚电平，指示程序正在正常运行
-  digitalWrite(LED_PIN, !digitalRead(LED_PIN));
-
-  // 控制输出速率
-  delay(100);
+        // 给系统留一点喘息时间
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
 }
