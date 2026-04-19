@@ -1,6 +1,6 @@
 #include "mahony_filter.h"
 
-MahonyFilter::MahonyFilter() : _Kp(2.0f), _Ki(0.0f), _integralFBx(0.0f), _integralFBy(0.0f), _integralFBz(0.0f), 
+MahonyFilter::MahonyFilter(float kp, float ki) : twoKp(kp), twoKi(ki), _integralFBx(0.0f), _integralFBy(0.0f), _integralFBz(0.0f), 
                                _sampleFreq(100.0f), _halfT(0.005f), _firstUpdate(true) {
     // 初始化四元数为单位四元数 (代表无旋转)
     _q0 = 1.0f;
@@ -41,11 +41,12 @@ void MahonyFilter::update(float gx, float gy, float gz, float ax, float ay, floa
     halfez = (ax * halfvy - ay * halfvx);
 
     // 应用 PI 控制器修正陀螺仪数据
-    if(_Ki > 0.0f) {
+    // 【修改点】：使用公开的 twoKi 变量
+    if(twoKi > 0.0f) {
         // 积分项
-        _integralFBx += _Ki * halfex * _halfT * 2.0f; // Note: adjusted to match standard algorithm usually scaled by dT
-        _integralFBy += _Ki * halfey * _halfT * 2.0f;
-        _integralFBz += _Ki * halfez * _halfT * 2.0f;
+        _integralFBx += twoKi * halfex * _halfT * 2.0f; 
+        _integralFBy += twoKi * halfey * _halfT * 2.0f;
+        _integralFBz += twoKi * halfez * _halfT * 2.0f;
 
         gx += _integralFBx;
         gy += _integralFBy;
@@ -58,9 +59,10 @@ void MahonyFilter::update(float gx, float gy, float gz, float ax, float ay, floa
     }
 
     // 比例项
-    gx += _Kp * halfex;
-    gy += _Kp * halfey;
-    gz += _Kp * halfez;
+    // 【修改点】：使用公开的 twoKp 变量
+    gx += twoKp * halfex;
+    gy += twoKp * halfey;
+    gz += twoKp * halfez;
 
     // 积分四元数 (更新姿态)
     // 这里使用一阶龙格库塔法

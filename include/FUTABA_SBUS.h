@@ -2,10 +2,8 @@
 #define FUTABA_SBUS_h
 
 #include <Arduino.h>
-
+#include "robot_config.h"
 // 【修改点】：改用 ESP32 安全的 Serial2 引脚
-#define RXD2 4
-#define TXD2 5 
 
 #define SBUS_SIGNAL_OK          0x00
 #define SBUS_SIGNAL_LOST        0x01

@@ -9,7 +9,7 @@
 
 class MahonyFilter {
 public:
-    MahonyFilter();
+    MahonyFilter(float kp = 0.400f, float ki = 0.001f);
     void begin(float sampleFreq = 100.0f); // 默认100Hz采样频率
     void update(float gx, float gy, float gz, float ax, float ay, float az);
     
@@ -21,10 +21,11 @@ public:
     // 获取四元数
     void getQuaternion(float& q0, float& q1, float& q2, float& q3);
 
+    float twoKp;                 // 比例增益 (2 * Kp)
+    float twoKi;                 // 积分增益 (2 * Ki)
+
 private:
     float _q0, _q1, _q2, _q3;  // 四元数
-    float _Kp;                 // 比例增益
-    float _Ki;                 // 积分增益
     float _integralFBx, _integralFBy, _integralFBz; // 积分误差
     float _sampleFreq;         // 采样频率
     float _halfT;              // 半个采样周期
