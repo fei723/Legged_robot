@@ -36,8 +36,8 @@ bool sendCANMessage(uint32_t id, const uint8_t* data, uint8_t len, bool ext) {
   }
   
   // 尝试发送
-//   const bool success = ACAN_ESP32::can.tryToSend(frame);
-  const bool success = true;
+  const bool success = ACAN_ESP32::can.tryToSend(frame);
+  // const bool success = true;
   if (success) {
     gSentFrameCount++; // 更新发送计数器
     //DEBUG.print("ID 0x");
