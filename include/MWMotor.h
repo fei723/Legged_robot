@@ -19,7 +19,7 @@
  extern "C" {
  #endif
  
- #define FIRMWARE_VERSION_NUMBER 513
+ #define FIRMWARE_VERSION_NUMBER 514
  
  /* 定义最大总线数量 */
  #define MAX_BUS_NUM 8
