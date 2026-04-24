@@ -108,18 +108,20 @@ void MultiMotor_Init() {
     Serial.println("Ex: 'P1 0.5' -> Motor 1 (ID 4) to 0.5 revs");
 }
 
-// ================= 主循环 =================
+// ================= 控制函数 =================
 
-void MultiMotor_Loop() {
-    // 1. 接收 CAN 数据
+// 处理 CAN 数据
+void MultiMotor_ProcessCAN() {
     CANMessage rxMsg;
     while (ACAN_ESP32::can.receive(rxMsg)) {
         // 将收到的数据分发给对应的电机处理逻辑
         // 注意：MWReceiver 通常根据 ID 内部处理，这里统一传入 Bus 0
         MWReceiver(CAN_BUS_ID, rxMsg.id, rxMsg.data);
     }
+}
 
-    // 2. 处理串口命令
+// 处理串口命令
+void MultiMotor_ProcessSerial() {
     if (Serial.available()) {
         String input = Serial.readStringUntil('\n');
         input.trim();
@@ -153,9 +155,11 @@ void MultiMotor_Loop() {
             }
         }
     }
+}
 
-    // 3. 控制算法循环
-    static uint32_t lastTask = 0;
+// 控制算法循环
+static uint32_t lastTask = 0;
+void MultiMotor_ControlLoop() {
     uint32_t now = millis();
 
     if (now - lastTask >= CONTROL_PERIOD_MS) {
@@ -207,9 +211,12 @@ void MultiMotor_Loop() {
             MWMitControl(cfg.busId, cfg.motorId, &mitCmd);
         }
     }
+}
 
-    // 4. 监控打印 (每 200ms)
-    static uint32_t lastPrint = 0;
+// 监控打印
+static uint32_t lastPrint = 0;
+void MultiMotor_Monitor() {
+    uint32_t now = millis();
     if (now - lastPrint >= 200) {
         lastPrint = now;
         Serial.print("[MON] ");
@@ -222,5 +229,48 @@ void MultiMotor_Loop() {
                           i, gRuntime[i].out_target_pos, actual_out, err);
         }
         Serial.println();
+    }
+}
+
+// ================= 电机控制接口 =================
+
+// 设置目标位置
+void MultiMotor_SetTargetPos(int motorIndex, double targetPos) {
+    if (motorIndex >= 0 && motorIndex < MOTOR_COUNT) {
+        MotorRuntime& rt = gRuntime[motorIndex];
+        rt.out_target_pos = targetPos;
+        rt.sine_enabled = false;
+        // 防止跳变：重置斜坡起点为当前位置
+        float raw = gMotors[motorIndex].dataPtr->encoderEstimates.encoderPosEstimate;
+        rt.current_ramp_pos = raw / GEAR_RATIO;
+        Serial.printf("[CMD] M%d Target=%.2f\n", motorIndex, targetPos);
+    }
+}
+
+// 设置速度限制
+void MultiMotor_SetVelLimit(int motorIndex, double velLimit) {
+    if (motorIndex >= 0 && motorIndex < MOTOR_COUNT) {
+        gRuntime[motorIndex].vel_limit = velLimit;
+    }
+}
+
+// 设置目标速度
+void MultiMotor_SetTargetVel(int motorIndex, double targetVel) {
+    if (motorIndex >= 0 && motorIndex < MOTOR_COUNT) {
+        MotorRuntime& rt = gRuntime[motorIndex];
+        // 这里通过位置控制实现速度控制
+        // 注意：这是一个简化实现，实际应用中可能需要更复杂的速度控制算法
+        rt.vel_limit = fabs(targetVel);
+        // 根据速度方向设置目标位置
+        // 这里使用一个很大的目标位置，让电机持续向一个方向移动
+        if (targetVel > 0) {
+            rt.out_target_pos = 1000.0; // 正向最大位置
+        } else if (targetVel < 0) {
+            rt.out_target_pos = -1000.0; // 负向最大位置
+        } else {
+            // 速度为0时，保持当前位置
+            float raw = gMotors[motorIndex].dataPtr->encoderEstimates.encoderPosEstimate;
+            rt.out_target_pos = raw / GEAR_RATIO;
+        }
     }
 }

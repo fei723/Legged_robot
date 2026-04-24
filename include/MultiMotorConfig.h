@@ -44,6 +44,16 @@ extern MotorConfig gMotors[MOTOR_COUNT];
 
 // ================= 外部接口 =================
 void MultiMotor_Init();
-void MultiMotor_Loop();
+
+// 控制函数（供主程序调用）
+void MultiMotor_ProcessCAN();      // 处理 CAN 数据
+void MultiMotor_ProcessSerial();    // 处理串口命令
+void MultiMotor_ControlLoop();      // 控制算法循环
+void MultiMotor_Monitor();          // 监控打印
+
+// 电机控制接口
+void MultiMotor_SetTargetPos(int motorIndex, double targetPos);  // 设置目标位置
+void MultiMotor_SetVelLimit(int motorIndex, double velLimit);     // 设置速度限制
+void MultiMotor_SetTargetVel(int motorIndex, double targetVel);   // 设置目标速度
 
 #endif
