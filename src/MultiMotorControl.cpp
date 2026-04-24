@@ -1,0 +1,226 @@
+#include "MultiMotorConfig.h"
+#include <ACAN_ESP32.h>
+
+// 实例化配置数组
+MotorConfig gMotors[MOTOR_COUNT] = {
+    {3, 0}, // 电机序号 0: NodeID = 3
+    {4, 0}  // 电机序号 1: NodeID = 4
+    // 如需增加电机，在此处添加 {5, 0}, 并修改 header 中的 MOTOR_COUNT
+};
+
+// 每个电机独立的运行时状态
+struct MotorRuntime {
+    double current_ramp_pos;  // 当前平滑后的位置 (输出轴)
+    double out_target_pos;    // 最终目标位置 (输出轴)
+    double vel_limit;         // 速度限制
+    double kp, kd;            // PID 参数
+    bool sine_enabled;        // 正弦波开关
+    double sine_amp, sine_freq;
+    uint32_t last_heartbeat_check;
+};
+
+MotorRuntime gRuntime[MOTOR_COUNT];
+
+// ================= 内部回调函数 =================
+
+void MotorBusSend(uint8_t busId, uint8_t canId, uint8_t *data, uint8_t dataSize) {
+    CANMessage msg;
+    msg.id = canId;
+    msg.len = dataSize;
+    memcpy(msg.data, data, dataSize);
+    // 发送消息到 CAN 总线
+    ACAN_ESP32::can.tryToSend(msg);
+}
+
+void MotorNotice(uint8_t busId, uint8_t nodeId, MW_CMD_ID cmdId) {
+    // 可选：处理特定通知
+}
+
+// ================= 初始化 =================
+
+void MultiMotor_Init() {
+    Serial.begin(115200);
+    delay(1000);
+    Serial.println(">>> Multi-Motor System Starting...");
+
+    // 1. 初始化 CAN 硬件
+    ACAN_ESP32_Settings settings(CAN_BAUDRATE);
+    settings.mTxPin = (gpio_num_t)CAN_TX_PIN;
+    settings.mRxPin = (gpio_num_t)CAN_RX_PIN;
+    
+    if (ACAN_ESP32::can.begin(settings)) {
+        Serial.println("❌ CAN Init Failed! Check wiring.");
+        while(1) delay(1000);
+    }
+    Serial.printf("✅ CAN Init OK (TX:%d, RX:%d)\n", CAN_TX_PIN, CAN_RX_PIN);
+
+    // 2. 注册并初始化所有电机
+    for (int i = 0; i < MOTOR_COUNT; i++) {
+        MotorConfig& cfg = gMotors[i];
+        MotorRuntime& rt = gRuntime[i];
+
+        // 分配内存
+        cfg.dataPtr = new MW_MOTOR_DATA();
+        memset(cfg.dataPtr, 0, sizeof(MW_MOTOR_DATA));
+
+        // 配置访问结构体
+        cfg.accessInfo.busId = cfg.busId;
+        cfg.accessInfo.nodeId = cfg.motorId;
+        cfg.accessInfo.motorData = cfg.dataPtr;
+        cfg.accessInfo.sender = MotorBusSend;
+        cfg.accessInfo.notifier = MotorNotice;
+        
+        // 注册到库
+        MWRegisterMotor(cfg.accessInfo);
+
+        // 发送初始化命令
+        MWClearErrors(cfg.busId, cfg.motorId);
+        MWSetLinearCount(cfg.busId, cfg.motorId, 0);
+        MWSetAxisState(cfg.busId, cfg.motorId, MW_AXIS_STATE_CLOSED_LOOP_CONTROL);
+        MWSetControllerMode(cfg.busId, cfg.motorId, MW_POSITION_CONTROL, MW_MIT_INPUT);
+
+        // 初始化运行时变量
+        rt.vel_limit = DEFAULT_VEL_LIMIT;
+        rt.kp = DEFAULT_KP;
+        rt.kd = DEFAULT_KD;
+        rt.sine_enabled = false;
+        rt.sine_amp = 0.5;
+        rt.sine_freq = 0.5;
+        rt.current_ramp_pos = 0.0;
+        rt.out_target_pos = 0.0;
+        rt.last_heartbeat_check = 0;
+        cfg.isActive = true;
+
+        Serial.printf("✅ Motor[%d] Registered (NodeID: %d)\n", i, cfg.motorId);
+    }
+
+    // 短暂延迟以获取初始编码器读数，同步斜坡起点
+    delay(100);
+    for (int i = 0; i < MOTOR_COUNT; i++) {
+        float raw = gMotors[i].dataPtr->encoderEstimates.encoderPosEstimate;
+        gRuntime[i].current_ramp_pos = raw / GEAR_RATIO;
+        gRuntime[i].out_target_pos = gRuntime[i].current_ramp_pos;
+    }
+
+    Serial.println(">>> System Ready.");
+    Serial.println("Commands: P<idx><val>, V<idx><val>, S<idx><1/0>");
+    Serial.println("Ex: 'P0 1.5' -> Motor 0 (ID 3) to 1.5 revs");
+    Serial.println("Ex: 'P1 0.5' -> Motor 1 (ID 4) to 0.5 revs");
+}
+
+// ================= 主循环 =================
+
+void MultiMotor_Loop() {
+    // 1. 接收 CAN 数据
+    CANMessage rxMsg;
+    while (ACAN_ESP32::can.receive(rxMsg)) {
+        // 将收到的数据分发给对应的电机处理逻辑
+        // 注意：MWReceiver 通常根据 ID 内部处理，这里统一传入 Bus 0
+        MWReceiver(CAN_BUS_ID, rxMsg.id, rxMsg.data);
+    }
+
+    // 2. 处理串口命令
+    if (Serial.available()) {
+        String input = Serial.readStringUntil('\n');
+        input.trim();
+        
+        if (input.length() >= 2) {
+            char cmd = input.charAt(0);
+            int idx = input.charAt(1) - '0'; // 解析电机序号 (0 或 1)
+
+            if (idx >= 0 && idx < MOTOR_COUNT) {
+                MotorRuntime& rt = gRuntime[idx];
+                String valStr = input.substring(2);
+                valStr.trim();
+                float val = valStr.toFloat();
+
+                if (cmd == 'P') {
+                    rt.out_target_pos = val;
+                    rt.sine_enabled = false;
+                    // 防止跳变：重置斜坡起点为当前位置
+                    float raw = gMotors[idx].dataPtr->encoderEstimates.encoderPosEstimate;
+                    rt.current_ramp_pos = raw / GEAR_RATIO;
+                    Serial.printf("[CMD] M%d Target=%.2f\n", idx, val);
+                }
+                else if (cmd == 'V') { rt.vel_limit = val; }
+                else if (cmd == 'K') { rt.kp = val; }
+                else if (cmd == 'D') { rt.kd = val; }
+                else if (cmd == 'A') { rt.sine_amp = val; }
+                else if (cmd == 'F') { rt.sine_freq = val; }
+                else if (cmd == 'S') { rt.sine_enabled = (val > 0.5); }
+            } else {
+                Serial.println("Error: Invalid Motor Index");
+            }
+        }
+    }
+
+    // 3. 控制算法循环
+    static uint32_t lastTask = 0;
+    uint32_t now = millis();
+
+    if (now - lastTask >= CONTROL_PERIOD_MS) {
+        lastTask = now;
+
+        for (int i = 0; i < MOTOR_COUNT; i++) {
+            if (!gMotors[i].isActive) continue;
+
+            MotorConfig& cfg = gMotors[i];
+            MotorRuntime& rt = gRuntime[i];
+
+            // A. 更新目标 (正弦波模式)
+            if (rt.sine_enabled) {
+                double t = now / 1000.0;
+                rt.out_target_pos = rt.sine_amp * sin(2.0 * PI * rt.sine_freq * t);
+            }
+
+            // B. 斜坡平滑 (S-Curve 简化版)
+            double max_step = rt.vel_limit * (CONTROL_PERIOD_MS / 1000.0);
+            double error = rt.out_target_pos - rt.current_ramp_pos;
+
+            if (error > max_step) rt.current_ramp_pos += max_step;
+            else if (error < -max_step) rt.current_ramp_pos -= max_step;
+            else rt.current_ramp_pos = rt.out_target_pos;
+
+            // C. 坐标变换与协议修正
+            // 1. 输出轴 -> 电机轴 (* GearRatio)
+            // 2. 电机轴 -> 协议值 (* ScaleError)
+            double real_motor_pos = rt.current_ramp_pos * GEAR_RATIO;
+            double motor_target_pos = real_motor_pos * POS_SCALE_ERROR;
+
+            // D. 状态看门狗
+            if (cfg.dataPtr->heartBeat.currentState != MW_AXIS_STATE_CLOSED_LOOP_CONTROL) {
+                if (now - rt.last_heartbeat_check >= 1000) {
+                    rt.last_heartbeat_check = now;
+                    MWSetAxisState(cfg.busId, cfg.motorId, MW_AXIS_STATE_CLOSED_LOOP_CONTROL);
+                }
+            }
+
+            // E. 发送 MIT 控制指令
+            MW_MIT_CTRL mitCmd;
+            memset(&mitCmd, 0, sizeof(MW_MIT_CTRL));
+            mitCmd.pos    = (float)motor_target_pos;
+            mitCmd.vel    = 0.0;
+            mitCmd.kp     = (float)rt.kp;
+            mitCmd.kd     = (float)rt.kd;
+            mitCmd.torque = 0.0;
+            
+            MWMitControl(cfg.busId, cfg.motorId, &mitCmd);
+        }
+    }
+
+    // 4. 监控打印 (每 200ms)
+    static uint32_t lastPrint = 0;
+    if (now - lastPrint >= 200) {
+        lastPrint = now;
+        Serial.print("[MON] ");
+        for (int i = 0; i < MOTOR_COUNT; i++) {
+            float raw = gMotors[i].dataPtr->encoderEstimates.encoderPosEstimate;
+            double actual_out = raw / GEAR_RATIO;
+            double err = gRuntime[i].out_target_pos - actual_out;
+            
+            Serial.printf("M%d(T:%.2f A:%.2f E:%.4f) ", 
+                          i, gRuntime[i].out_target_pos, actual_out, err);
+        }
+        Serial.println();
+    }
+}
