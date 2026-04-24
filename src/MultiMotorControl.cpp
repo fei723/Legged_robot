@@ -1,5 +1,6 @@
 #include "MultiMotorConfig.h"
 #include <ACAN_ESP32.h>
+#include "IK.h"
 
 // 实例化配置数组
 MotorConfig gMotors[MOTOR_COUNT] = {
@@ -235,15 +236,24 @@ void MultiMotor_Monitor() {
 // ================= 电机控制接口 =================
 
 // 设置目标位置
-void MultiMotor_SetTargetPos(int motorIndex, double targetPos) {
+// void MultiMotor_SetTargetPos(int motorIndex, double targetPos) {
+//     if (motorIndex >= 0 && motorIndex < MOTOR_COUNT) {
+//         MotorRuntime& rt = gRuntime[motorIndex];
+//         rt.out_target_pos = targetPos;
+//         rt.sine_enabled = false;
+//     }
+// }
+
+//输入弧度
+void MultiMotor_SetTargetPos(int motorIndex, double targetRad) {
     if (motorIndex >= 0 && motorIndex < MOTOR_COUNT) {
         MotorRuntime& rt = gRuntime[motorIndex];
-        rt.out_target_pos = targetPos;
+        rt.out_target_pos = targetRad/(2*PI);//弧度转圈数
         rt.sine_enabled = false;
         // 防止跳变：重置斜坡起点为当前位置
-        float raw = gMotors[motorIndex].dataPtr->encoderEstimates.encoderPosEstimate;
-        rt.current_ramp_pos = raw / GEAR_RATIO;
-        Serial.printf("[CMD] M%d Target=%.2f\n", motorIndex, targetPos);
+        // float raw = gMotors[motorIndex].dataPtr->encoderEstimates.encoderPosEstimate;
+        // rt.current_ramp_pos = raw / GEAR_RATIO;
+        // Serial.printf("[CMD] M%d Target=%.2f\n", motorIndex, targetPos);
     }
 }
 

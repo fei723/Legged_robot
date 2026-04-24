@@ -1,6 +1,10 @@
 #ifndef MULTI_MOTOR_CONFIG_H
 #define MULTI_MOTOR_CONFIG_H
 
+// ================= 声明=================
+// 下发统一为圈数，比如发送一圈  MultiMotor_SetTargetPos （0, 1.0f）  单位：圈
+
+
 #include <Arduino.h>
 #include "MWMotor.h"
 
@@ -17,7 +21,7 @@
 #define CONTROL_PERIOD_MS 2       // 控制周期 2ms (500Hz)
 
 // 默认控制参数
-#define DEFAULT_KP 0.5
+#define DEFAULT_KP 0.8
 #define DEFAULT_KD 0.01
 #define DEFAULT_VEL_LIMIT 0.5     // 默认速度上限 (圈/秒)
 
@@ -52,7 +56,7 @@ void MultiMotor_ControlLoop();      // 控制算法循环
 void MultiMotor_Monitor();          // 监控打印
 
 // 电机控制接口
-void MultiMotor_SetTargetPos(int motorIndex, double targetPos);  // 设置目标位置
+void MultiMotor_SetTargetPos(int motorIndex, double targetRad);  // 设置目标弧度
 void MultiMotor_SetVelLimit(int motorIndex, double velLimit);     // 设置速度限制
 void MultiMotor_SetTargetVel(int motorIndex, double targetVel);   // 设置目标速度
 
