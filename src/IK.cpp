@@ -1,166 +1,141 @@
 #include "IK.h"
 
+// ========================
+// 这里定义实体 + 填参数
+// ========================
+ConfigurationParameter_t ConfigurationParameter = {
+    .LimitPitchAngle = 35.0,
+    .LimitRollAngle = 15.0,
+    .MaxHigh = 0.37,
+    .MinLow = 0.13,
+    .PostureRestrictions_x = 0.08,
+    .DefaultHeight = 0.25,
+    .ParallelHigh = 0.143331,
 
+    .BodyWeight = 3.0,
+    .WheelTrack = 0.4118,
+    .thigh = 0.15,
+    .shank = 0.24,
+    .MotorSpacing = 0.085,
 
+    .PayloadWeight = 0,
+    .PitchControlCompensation = 85,
+    .AccOffsetX = 0,
+    .JumpingState = 0
+};
 
-
-
-float ArcToAngle(float arc)//弧度转角度
-{
-  float angle = arc * (180 / PI);
-  return angle;
+float ArcToAngle(float arc) {
+    return arc * (180.0f / PI);
 }
 
-float AngleToArc(float angle)//角度转弧度
-{
-  float art = angle * (PI / 180);
-  return art;
+float AngleToArc(float angle) {
+    return angle * (PI / 180.0f);
 }
 
-//五连杆动学逆解
-int RightInverseKinematics(float x, float y, float p, float* ax)
-{ 
-  x = constrain(x, -ConfigurationParameter.PostureRestrictions_x, ConfigurationParameter.PostureRestrictions_x);
-  y = constrain(y, ConfigurationParameter.MinLow, ConfigurationParameter.MaxHigh);
+int RightInverseKinematics(float x, float y, float p, float* ax) {
+    x = constrain(x, -ConfigurationParameter.PostureRestrictions_x, ConfigurationParameter.PostureRestrictions_x);
+    y = constrain(y, ConfigurationParameter.MinLow, ConfigurationParameter.MaxHigh);
 
-  int error = 0;//坐标设置异常
-  float AB = ConfigurationParameter.thigh;// 大腿长度m AB=ED
-  float BC = ConfigurationParameter.shank;// 小腿长度m BC=DC
+    int error = 0;
+    float AB = ConfigurationParameter.thigh;
+    float BC = ConfigurationParameter.shank;
+    float OA = ConfigurationParameter.MotorSpacing / 2.0f;
 
-  float OA = ConfigurationParameter.MotorSpacing/2.0f; //
-  float aOCF = 0;
-  float aOCF2 = 0;
-  float aAOC = 0;
-  float OC = 0;
-  float OF = 0;
-  float FC = 0;
-  float AC = 0;
-  float aOAC = 0;
-  float aOCA = 0;
-  float aBAC = 0;
-  float aBAG = 0;
-  float OE = OA; //
-  float aEOC = 0;
-  float EC = 0;
-  float aOCE = 0;
-  float aOEC = 0;
-  float aDEC = 0;
-  float aDEH = 0;
+    float aOCF = 0, aOCF2 = 0, aAOC = 0, OC = 0, OF = 0, FC = 0;
+    float AC = 0, aOAC = 0, aOCA = 0, aBAC = 0, aBAG = 0;
+    float OE = OA, aEOC = 0, EC = 0, aOCE = 0, aOEC = 0, aDEC = 0, aDEH = 0;
 
-  float pitch, x1, y1;
+    float pitch = AngleToArc(p);
+    float x1 = x * cosf(pitch) - y * sinf(pitch);
+    float y1 = x * sinf(pitch) + y * cosf(pitch);
 
-  pitch = AngleToArc(p);  //俯仰角
+    OF = x1;
+    FC = y1;
 
-  x1 = x * cosf(pitch) - y * sinf(pitch);
-  y1 = x * sinf(pitch) + y * cosf(pitch);
-  
-  OF = x1;
-  FC = y1;
+    OC = sqrtf(OF * OF + FC * FC);
+    if (AC >= AB + BC) return 1;
 
-  //关节1
-  OC = sqrtf(pow(OF, 2) + pow(FC, 2)); //https://zh.numberempire.com/right_triangle_calculator.php
-  if (AC >= (AB + BC))  //超出结构最大范围
-    return error = 1;
-  aOCF = asinf(OF / OC);
-  aAOC = AngleToArc(90) + aOCF;
+    aOCF = asinf(OF / OC);
+    aAOC = AngleToArc(90) + aOCF;
+    AC = sqrtf(OA * OA + OC * OC - 2 * OA * OC * cosf(aAOC));
 
-  AC = sqrtf(pow(OA, 2) + pow(OC, 2) - 2 * OA * OC * cos(aAOC)); //https://zh.numberempire.com/arbitrary_triangle_calculator.php?__cf_chl_tk=vr4WMdDsGMhU1V4wG4xVXMisQ2Q6fSgLDuKK6VlnV4o-1734502544-1.0.1.1-CoxTBWpWtqs3CDDFrz5boHxA3INdl0yYHMOzF5kZz8w
-  aOCA = acosf((pow(OC, 2) + pow(AC, 2) - pow(OA, 2)) / (2 * OC * AC));
-  aOAC = PI - aOCA - aAOC;
-  aBAC = acos((pow(AB, 2) + pow(AC, 2) - pow(BC, 2)) / (2 * AB * AC));
-  aBAG = PI - aBAC - aOAC;
-  //ax[0] = ArcToAngle(aBAG);//关节1角度
+    aOCA = acosf((OC * OC + AC * AC - OA * OA) / (2 * OC * AC));
+    aOAC = PI - aOCA - aAOC;
+    aBAC = acosf((AB * AB + AC * AC - BC * BC) / (2 * AB * AC));
+    aBAG = PI - aBAC - aOAC;
 
-  //关节2
-  aOCF2 = -aOCF;
-  aEOC = AngleToArc(90) + aOCF2;
+    aOCF2 = -aOCF;
+    aEOC = AngleToArc(90) + aOCF2;
+    EC = sqrtf(OE * OE + OC * OC - 2 * OE * OC * cosf(aEOC));
 
-  EC = sqrtf(pow(OE, 2) + pow(OC, 2) - 2 * OE * OC * cos(aEOC));
-  if (EC >= (AB + BC)) //超出结构最大范围
-    return error = 2;
-  aOCE = acosf((pow(OC, 2) + pow(EC, 2) - pow(OE, 2)) / (2 * OC * EC));
-  aOEC = PI - aOCE - aEOC;
-  aDEC = acos((pow(AB, 2) + pow(EC, 2) - pow(BC, 2)) / (2 * AB * EC));
-  aDEH = PI - aDEC - aOEC;
-  ax[1] = ArcToAngle(aDEH);//关节2角度
-  ax[0] = ArcToAngle(aBAG);//关节1角度
+    if (EC >= AB + BC) return 2;
 
-  return error;
+    aOCE = acosf((OC * OC + EC * EC - OE * OE) / (2 * OC * EC));
+    aOEC = PI - aOCE - aEOC;
+    aDEC = acosf((AB * AB + EC * EC - BC * BC) / (2 * AB * EC));
+    aDEH = PI - aDEC - aOEC;
+
+
+
+    ax[0] = -aBAG;
+    ax[1] = aDEH;
+    // ax[0] = ArcToAngle(aBAG);
+    // ax[1] = ArcToAngle(aDEH);
+
+    return 0;
 }
 
+int LeftInverseKinematics(float x, float y, float p, float* ax) {
+    x = -x;
+    p = -p;
+
+    x = constrain(x, -ConfigurationParameter.PostureRestrictions_x, ConfigurationParameter.PostureRestrictions_x);
+    y = constrain(y, ConfigurationParameter.MinLow, ConfigurationParameter.MaxHigh);
+
+    int error = 0;
+    float AB = ConfigurationParameter.thigh;
+    float BC = ConfigurationParameter.shank;
+    float OA = ConfigurationParameter.MotorSpacing / 2.0f;
+
+    float aOCF = 0, aOCF2 = 0, aAOC = 0, OC = 0, OF = 0, FC = 0;
+    float AC = 0, aOAC = 0, aOCA = 0, aBAC = 0, aBAG = 0;
+    float OE = OA, aEOC = 0, EC = 0, aOCE = 0, aOEC = 0, aDEC = 0, aDEH = 0;
+
+    float pitch = AngleToArc(p);
+    float x1 = x * cosf(pitch) - y * sinf(pitch);
+    float y1 = x * sinf(pitch) + y * cosf(pitch);
+
+    OF = -x1;
+    FC = y1;
+
+    OC = sqrtf(OF * OF + FC * FC);
+    aOCF = asinf(OF / OC);
+    aAOC = AngleToArc(90) + aOCF;
+    AC = sqrtf(OA * OA + OC * OC - 2 * OA * OC * cosf(aAOC));
+
+    if (AC >= AB + BC) return 1;
+
+    aOCA = acosf((OC * OC + AC * AC - OA * OA) / (2 * OC * AC));
+    aOAC = PI - aOCA - aAOC;
+    aBAC = acosf((AB * AB + AC * AC - BC * BC) / (2 * AB * AC));
+    aBAG = PI - aBAC - aOAC;
+
+    aOCF2 = -aOCF;
+    aEOC = AngleToArc(90) + aOCF2;
+    EC = sqrtf(OE * OE + OC * OC - 2 * OE * OC * cosf(aEOC));
+
+    if (EC >= AB + BC) return 2;
+
+    aOCE = acosf((OC * OC + EC * EC - OE * OE) / (2 * OC * EC));
+    aOEC = PI - aOCE - aEOC;
+    aDEC = acosf((AB * AB + EC * EC - BC * BC) / (2 * AB * EC));
+    aDEH = PI - aDEC - aOEC;
 
 
-int LeftInverseKinematics(float x, float y, float p, float* ax)
-{
-  x = constrain(x, -ConfigurationParameter.PostureRestrictions_x, ConfigurationParameter.PostureRestrictions_x);
-  y = constrain(y, ConfigurationParameter.MinLow, ConfigurationParameter.MaxHigh);
-  
-  x = -x;
-  p = -p;
-  int error = 0;//坐标设置异常
-  float AB = ConfigurationParameter.thigh;// 大腿长度m AB=ED
-  float BC = ConfigurationParameter.shank;// 小腿长度m BC=DC
+    ax[0] = -aBAG;
+    ax[1] = aDEH;
+    // ax[0] = ArcToAngle(aBAG);
+    // ax[1] = ArcToAngle(aDEH);
 
-  float OA = ConfigurationParameter.MotorSpacing/2.0f; //
-  float aOCF = 0;
-  float aOCF2 = 0;
-  float aAOC = 0;
-  float OC = 0;
-  float OF = 0;
-  float FC = 0;
-  float AC = 0;
-  float aOAC = 0;
-  float aOCA = 0;
-  float aBAC = 0;
-  float aBAG = 0;
-  float OE = OA; //
-  float aEOC = 0;
-  float EC = 0;
-  float aOCE = 0;
-  float aOEC = 0;
-  float aDEC = 0;
-  float aDEH = 0;
-
-  float pitch, x1, y1;
-
-  pitch = AngleToArc(p);  //俯仰角
-
-  x1 = x * cosf(pitch) - y * sinf(pitch);
-  y1 = x * sinf(pitch) + y * cosf(pitch);
-
-
-  OF = -x1;
-  FC = y1;
-
-  //关节1
-  OC = sqrtf(pow(OF, 2) + pow(FC, 2)); //https://zh.numberempire.com/right_triangle_calculator.php
-  aOCF = asinf(OF / OC);
-  aAOC = AngleToArc(90) + aOCF;
-
-  AC = sqrtf(pow(OA, 2) + pow(OC, 2) - 2 * OA * OC * cos(aAOC)); //https://zh.numberempire.com/arbitrary_triangle_calculator.php?__cf_chl_tk=vr4WMdDsGMhU1V4wG4xVXMisQ2Q6fSgLDuKK6VlnV4o-1734502544-1.0.1.1-CoxTBWpWtqs3CDDFrz5boHxA3INdl0yYHMOzF5kZz8w
-  if (AC >= (AB + BC))  //超出结构最大范围
-  return error = 1;
-  
-  aOCA = acosf((pow(OC, 2) + pow(AC, 2) - pow(OA, 2)) / (2 * OC * AC));
-  aOAC = PI - aOCA - aAOC;
-  aBAC = acos((pow(AB, 2) + pow(AC, 2) - pow(BC, 2)) / (2 * AB * AC));
-  aBAG = PI - aBAC - aOAC;
-  //ax[0] = ArcToAngle(aBAG);//关节1角度
-
-  //关节2
-  aOCF2 = -aOCF;
-  aEOC = AngleToArc(90) + aOCF2;
-
-  EC = sqrtf(pow(OE, 2) + pow(OC, 2) - 2 * OE * OC * cos(aEOC));
-  if (EC >= (AB + BC)) //超出结构最大范围
-    return error = 2;
-    
-  aOCE = acosf((pow(OC, 2) + pow(EC, 2) - pow(OE, 2)) / (2 * OC * EC));
-  aOEC = PI - aOCE - aEOC;
-  aDEC = acos((pow(AB, 2) + pow(EC, 2) - pow(BC, 2)) / (2 * AB * EC));
-  aDEH = PI - aDEC - aOEC;
-  ax[1] = ArcToAngle(aDEH);//关节1角度
-  ax[0] = ArcToAngle(aBAG);//关节1角度
-  
-  return error;
+    return 0;
 }

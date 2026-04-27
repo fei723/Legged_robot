@@ -21,7 +21,7 @@
 #define CONTROL_PERIOD_MS 2       // 控制周期 2ms (500Hz)
 
 // 默认控制参数
-#define DEFAULT_KP 0.8
+#define DEFAULT_KP 1.0
 #define DEFAULT_KD 0.01
 #define DEFAULT_VEL_LIMIT 0.5     // 默认速度上限 (圈/秒)
 
