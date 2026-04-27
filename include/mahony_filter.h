@@ -10,7 +10,7 @@
 class MahonyFilter {
 public:
     MahonyFilter(float kp = 0.400f, float ki = 0.001f);
-    void begin(float sampleFreq = 100.0f); // 默认100Hz采样频率
+    void begin(float sampleFreq = 200.0f); // 默认200Hz采样频率
     void update(float gx, float gy, float gz, float ax, float ay, float az);
     
     // 获取姿态角 (弧度)
