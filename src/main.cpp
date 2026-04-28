@@ -4,7 +4,7 @@
 #include "imu_driver.h"
 #include "mahony_filter.h"
 #include "FUTABA_SBUS.h"
-
+#include "PIDControl.h"
 // --- 硬件定义 ---
 #define SCK_PIN   SCK
 #define MOSI_PIN  MOSI
@@ -19,7 +19,17 @@ float targetPitch = 0;
 
 // --- 全局对象 ---
 ICM45686 imu(CS_PIN);
-MahonyFilter mahony;
+// 调整Mahony滤波器参数：增加比例系数，减少积分系数，提高响应速度
+MahonyFilter mahony(0.5f, 0.0f);  // kp=0.5, ki=0.0
+
+// --- IMU校准参数 ---
+float gyro_offset_x = 0.0f;
+float gyro_offset_y = 0.0f;
+float gyro_offset_z = 0.0f;
+
+// --- 平衡控制参数 ---
+PIDController balancePID(5.0f, 0.0f, 0.1f, 0.0f, 2.0f);  // kp=5.0, ki=0.0, kd=0.1, output_limit=2.0
+float balance_setpoint = 0.0f;  // 目标平衡角度（0度）
 
 
 // --- 姿态共享数据结构体 ---
@@ -60,12 +70,26 @@ void loop() {
     // --- 1. 更新传感器数据 ---
     imu.update();
     
+    // 打印IMU原始数据
+    Serial.printf("[IMU RAW] Accel: (%.3f, %.3f, %.3f) g | Gyro: (%.3f, %.3f, %.3f) dps\n", 
+                 imu.accelX, imu.accelY, imu.accelZ,
+                 imu.gyroX, imu.gyroY, imu.gyroZ);
+    
+    // 应用陀螺仪偏移校准
+    float calibrated_gx = imu.gyroX - gyro_offset_x;
+    float calibrated_gy = imu.gyroY - gyro_offset_y;
+    float calibrated_gz = imu.gyroZ - gyro_offset_z;
+    
+    // 打印校准后的陀螺仪数据
+    // Serial.printf("[IMU CAL] Gyro: (%.3f, %.3f, %.3f) dps\n", 
+    //              calibrated_gx, calibrated_gy, calibrated_gz);
+    
     // 使用Mahony滤波器处理IMU数据，计算车身姿态
     // 注意：gyro数据需要转换为弧度/秒
     mahony.update(
-        imu.gyroX * PI / 180.0f,  // 转换为弧度/秒
-        imu.gyroY * PI / 180.0f, 
-        imu.gyroZ * PI / 180.0f, 
+        calibrated_gx * PI / 180.0f,  // 转换为弧度/秒
+        calibrated_gy * PI / 180.0f, 
+        calibrated_gz * PI / 180.0f, 
         imu.accelX, 
         imu.accelY, 
         imu.accelZ
@@ -129,37 +153,46 @@ void loop() {
                 Serial.println("⚠️ 已到最小俯仰角！");
             }
         }
-        // 打印当前高度
-        // Serial.print("✅ 当前目标高度 Y = ");
-        // Serial.print(targetY);
-        // Serial.print(" m, 当前目标宽度 X = ");
-        // Serial.print(targetX);
-        // Serial.print(" m, 当前目标俯仰角 Pitch = ");
-        // Serial.print(targetPitch);
-        // Serial.println(" 度");
     }
 
     // --- 4. 计算反解并控制电机 ---
     int errR = RightInverseKinematics(targetX, targetY, targetPitch, angle);
     MultiMotor_SetTargetPos(0, angle[0]);
     MultiMotor_SetTargetPos(1, angle[1]);
+    
+    // --- 5. 基于IMU数据的平衡控制 ---
+    // 计算俯仰角误差（目标角度 - 实际角度）
+    float pitch_error = balance_setpoint - sysData.pitch;
+    
+    // 使用PID控制器计算所需的力矩
+    float balance_torque = balancePID.compute(pitch_error, 0.005f);  // 5ms采样周期
+    
+    // 应用力矩到脚电机
+    // MultiMotor_SetFootTorque(0, balance_torque);
+    
+    // 打印平衡控制信息
+    // Serial.printf("[BAL] Pitch:%.2f, Error:%.2f, Torque:%.2f\n", 
+    //              sysData.pitch, pitch_error, balance_torque);
+
+
+
 
     // --- 5. 控制算法循环 ---
     MultiMotor_ControlLoop();
     
     // --- 6. 定时打印姿态数据 (20Hz) ---
-    static uint32_t lastPrint = 0;
-    if (millis() - lastPrint > 50) {
-        lastPrint = millis();
+    // static uint32_t lastPrint = 0;
+    // if (millis() - lastPrint > 50) {
+    //     lastPrint = millis();
         
-        Serial.printf("Roll:%.2f, Pitch:%.2f, Yaw:%.2f, CH1:%d, FS:%d\n", 
-                     sysData.roll, sysData.pitch, sysData.yaw, 
-                     sysData.rc_channels[0], sysData.rc_failsafe);
-    }
+    //     Serial.printf("Roll:%.2f, Pitch:%.2f, Yaw:%.2f, CH1:%d, FS:%d\n", 
+    //                  sysData.roll, sysData.pitch, sysData.yaw, 
+    //                  sysData.rc_channels[0], sysData.rc_failsafe);
+    // }
     
     // --- 7. 监控打印 ---
     MultiMotor_Monitor();
     
     // 小延时，避免循环过快
-    delay(5);
+    // delay(5);
 }

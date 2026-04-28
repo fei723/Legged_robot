@@ -6,9 +6,13 @@
 #define REG_WHO_AM_I       0x72
 #define WHO_AM_I_VAL       0xE9
 
-// 量程比例因子 (假设 ±8g, ±2000dps)
-const float ACCEL_SCALE = 4096.0f;
-const float GYRO_SCALE = 16.4f;
+// 寄存器地址定义
+#define REG_ACCEL_CONFIG0    0x11
+#define REG_GYRO_CONFIG0     0x12
+
+// 量程比例因子 (±8g, ±2000dps)
+const float ACCEL_SCALE_8G = 4096.0f;
+const float GYRO_SCALE_2000DPS = 16.4f;
 
 // 构造函数：初始化片选引脚和 SPI 速率 (5MHz, MSB First, SPI Mode 0)
 ICM45686::ICM45686(uint8_t csPin) : _csPin(csPin), _spiSettings(5000000, MSBFIRST, SPI_MODE0) {
@@ -30,8 +34,18 @@ bool ICM45686::begin() {
         return false; // 通信失败或芯片ID不匹配
     }
 
+    // 复位传感器
+    writeRegister(REG_PWR_MGMT0, 0x80); // 软件复位
+    delay(100); // 等待复位完成
+
+    // 配置加速度计：±8g量程，1kHz采样率，低噪声模式
+    writeRegister(REG_ACCEL_CONFIG0, 0x03); // ACCEL_FSR=±8g, ACCEL_ODR=1kHz
+
+    // 配置陀螺仪：±2000dps量程，1kHz采样率，低噪声模式
+    writeRegister(REG_GYRO_CONFIG0, 0x03); // GYRO_FSR=±2000dps, GYRO_ODR=1kHz
+
     // 唤醒传感器并进入 Low Noise (LN) 模式
-    writeRegister(REG_PWR_MGMT0, 0x0F);
+    writeRegister(REG_PWR_MGMT0, 0x0F); // ACCEL_MODE=LN, GYRO_MODE=LN
     delay(50); // 等待传感器稳定
 
     return true;
@@ -55,13 +69,14 @@ bool ICM45686::update() {
     int16_t t = (rawData[13] << 8) | rawData[12];
 
     // 转换为真实的物理单位
-    accelX = ax / ACCEL_SCALE;
-    accelY = ay / ACCEL_SCALE;
-    accelZ = az / ACCEL_SCALE;
+    // 使用正确的比例因子：±8g量程对应4096 LSB/g，±2000dps量程对应16.4 LSB/(dps)
+    accelX = ax / ACCEL_SCALE_8G;
+    accelY = ay / ACCEL_SCALE_8G;
+    accelZ = az / ACCEL_SCALE_8G;
 
-    gyroX = gx / GYRO_SCALE;
-    gyroY = gy / GYRO_SCALE;
-    gyroZ = gz / GYRO_SCALE;
+    gyroX = gx / GYRO_SCALE_2000DPS;
+    gyroY = gy / GYRO_SCALE_2000DPS;
+    gyroZ = gz / GYRO_SCALE_2000DPS;
 
     tempC = (t / 128.0f) + 25.0f;
 

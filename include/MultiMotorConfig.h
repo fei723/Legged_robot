@@ -10,8 +10,10 @@
 
 // ================= 用户配置区 =================
 
-// 【关键】定义电机总数
+// 【关键】定义关节电机数量
 #define MOTOR_COUNT 2 
+// 定义脚电机数量
+#define MOTOR_FOOT 1
 
 // 全局硬件与通信参数
 #define CAN_TX_PIN     14
@@ -46,6 +48,9 @@ struct MotorConfig {
 // 顺序对应电机序号：gMotors[0] -> ID 3, gMotors[1] -> ID 4
 extern MotorConfig gMotors[MOTOR_COUNT];
 
+// 脚电机实例
+extern MotorConfig gFootMotors[MOTOR_FOOT];
+
 // ================= 外部接口 =================
 void MultiMotor_Init();
 
@@ -59,5 +64,10 @@ void MultiMotor_Monitor();          // 监控打印
 void MultiMotor_SetTargetPos(int motorIndex, double targetRad);  // 设置目标弧度
 void MultiMotor_SetVelLimit(int motorIndex, double velLimit);     // 设置速度限制
 void MultiMotor_SetTargetVel(int motorIndex, double targetVel);   // 设置目标速度
+
+// 脚电机控制接口（纯力矩控制）
+void MultiMotor_SetFootTorque(int footIndex, double torque);  // 设置脚电机目标力矩
+void MultiMotor_SetFootKp(int footIndex, double kp);          // 设置脚电机 KP 参数
+void MultiMotor_SetFootKd(int footIndex, double kd);          // 设置脚电机 KD 参数
 
 #endif

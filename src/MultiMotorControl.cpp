@@ -9,6 +9,14 @@ MotorConfig gMotors[MOTOR_COUNT] = {
     // 如需增加电机，在此处添加 {5, 0}, 并修改 header 中的 MOTOR_COUNT
 };
 
+
+
+// 定义脚电机实例
+MotorConfig gFootMotors[MOTOR_FOOT] = {
+    {6, 0}  // 脚电机 0: NodeID = 6
+    // 如需增加脚电机，在此处添加 {7, 0}, 并修改 header 中的 MOTOR_FOOT
+};
+
 // 每个电机独立的运行时状态
 struct MotorRuntime {
     double current_ramp_pos;  // 当前平滑后的位置 (输出轴)
@@ -21,6 +29,15 @@ struct MotorRuntime {
 };
 
 MotorRuntime gRuntime[MOTOR_COUNT];
+
+// 脚电机运行时状态（只需要力矩控制）
+struct FootMotorRuntime {
+    double target_torque;     // 目标力矩
+    double kp, kd;            // PID 参数
+    uint32_t last_heartbeat_check;
+};
+
+FootMotorRuntime gFootRuntime[MOTOR_FOOT];
 
 // ================= 内部回调函数 =================
 
@@ -94,6 +111,37 @@ void MultiMotor_Init() {
 
         Serial.printf("✅ Motor[%d] Registered (NodeID: %d)\n", i, cfg.motorId);
     }
+    // 初始化脚电机
+    for (int i = 0; i < MOTOR_FOOT; i++) {
+        MotorConfig& footCfg = gFootMotors[i];
+        FootMotorRuntime& footRt = gFootRuntime[i];
+        
+        footCfg.dataPtr = new MW_MOTOR_DATA();
+        memset(footCfg.dataPtr, 0, sizeof(MW_MOTOR_DATA));
+        
+        footCfg.accessInfo.busId = footCfg.busId;
+        footCfg.accessInfo.nodeId = footCfg.motorId;
+        footCfg.accessInfo.motorData = footCfg.dataPtr;
+        footCfg.accessInfo.sender = MotorBusSend;
+        footCfg.accessInfo.notifier = MotorNotice;
+        
+        MWRegisterMotor(footCfg.accessInfo);
+        
+        MWClearErrors(footCfg.busId, footCfg.motorId);
+        MWSetLinearCount(footCfg.busId, footCfg.motorId, 0);
+        MWSetAxisState(footCfg.busId, footCfg.motorId, MW_AXIS_STATE_CLOSED_LOOP_CONTROL);
+        MWSetControllerMode(footCfg.busId, footCfg.motorId, MW_POSITION_CONTROL, MW_MIT_INPUT);
+        
+        footRt.target_torque = 0.0;
+        footRt.kp = DEFAULT_KP;
+        footRt.kd = DEFAULT_KD;
+        footRt.last_heartbeat_check = 0;
+        footCfg.isActive = true;
+        
+        Serial.printf("✅ Foot Motor[%d] Registered (NodeID: %d)\n", i, footCfg.motorId);
+    }
+    
+    
 
     // 短暂延迟以获取初始编码器读数，同步斜坡起点
     delay(100);
@@ -211,6 +259,33 @@ void MultiMotor_ControlLoop() {
             
             MWMitControl(cfg.busId, cfg.motorId, &mitCmd);
         }
+        
+        // 脚电机控制（纯力矩控制）
+        for (int i = 0; i < MOTOR_FOOT; i++) {
+            if (gFootMotors[i].isActive) {
+                MotorConfig& footCfg = gFootMotors[i];
+                FootMotorRuntime& footRt = gFootRuntime[i];
+                
+                // 状态看门狗
+                if (footCfg.dataPtr->heartBeat.currentState != MW_AXIS_STATE_CLOSED_LOOP_CONTROL) {
+                    if (now - footRt.last_heartbeat_check >= 1000) {
+                        footRt.last_heartbeat_check = now;
+                        MWSetAxisState(footCfg.busId, footCfg.motorId, MW_AXIS_STATE_CLOSED_LOOP_CONTROL);
+                    }
+                }
+                
+                // 发送力矩控制指令
+                MW_MIT_CTRL mitCmd;
+                memset(&mitCmd, 0, sizeof(MW_MIT_CTRL));
+                mitCmd.pos    = 0.0;
+                mitCmd.vel    = 0.0;
+                mitCmd.kp     = 0.0;
+                mitCmd.kd     = 0.0;
+                mitCmd.torque = (float)footRt.target_torque;
+                
+                MWMitControl(footCfg.busId, footCfg.motorId, &mitCmd);
+            }
+        }
     }
 }
 
@@ -229,6 +304,15 @@ void MultiMotor_Monitor() {
             Serial.printf("M%d(T:%.2f A:%.2f E:%.4f) ", 
                           i, gRuntime[i].out_target_pos, actual_out, err);
         }
+        
+        // 脚电机监控
+        for (int i = 0; i < MOTOR_FOOT; i++) {
+            if (gFootMotors[i].isActive) {
+                float foot_torque = gFootRuntime[i].target_torque;
+                Serial.printf("Foot%d(T:%.2f) ", i, foot_torque);
+            }
+        }
+        
         Serial.println();
     }
 }
@@ -282,5 +366,28 @@ void MultiMotor_SetTargetVel(int motorIndex, double targetVel) {
             float raw = gMotors[motorIndex].dataPtr->encoderEstimates.encoderPosEstimate;
             rt.out_target_pos = raw / GEAR_RATIO;
         }
+    }
+}
+
+// ================= 脚电机控制接口 =================
+
+// 设置脚电机目标力矩
+void MultiMotor_SetFootTorque(int footIndex, double torque) {
+    if (footIndex >= 0 && footIndex < MOTOR_FOOT) {
+        gFootRuntime[footIndex].target_torque = torque;
+    }
+}
+
+// 设置脚电机 KP 参数
+void MultiMotor_SetFootKp(int footIndex, double kp) {
+    if (footIndex >= 0 && footIndex < MOTOR_FOOT) {
+        gFootRuntime[footIndex].kp = kp;
+    }
+}
+
+// 设置脚电机 KD 参数
+void MultiMotor_SetFootKd(int footIndex, double kd) {
+    if (footIndex >= 0 && footIndex < MOTOR_FOOT) {
+        gFootRuntime[footIndex].kd = kd;
     }
 }

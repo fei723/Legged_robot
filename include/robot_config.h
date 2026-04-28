@@ -11,8 +11,8 @@
 #define MISO_PIN           MISO
 #define CS_PIN             D6          // IMU SPI CS
 
-#define CAN_TX_PIN         GPIO_NUM_18  
-#define CAN_RX_PIN         GPIO_NUM_17  
+// #define CAN_TX_PIN         GPIO_NUM_18  
+// #define CAN_RX_PIN         GPIO_NUM_17  
 
 #define SBUS_RX            A0   
 #define SBUS_TX            A1   
