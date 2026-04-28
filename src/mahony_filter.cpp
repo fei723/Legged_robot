@@ -44,9 +44,9 @@ void MahonyFilter::update(float gx, float gy, float gz, float ax, float ay, floa
     // 【修改点】：使用公开的 twoKi 变量
     if(twoKi > 0.0f) {
         // 积分项
-        _integralFBx += twoKi * halfex * _halfT * 2.0f; 
-        _integralFBy += twoKi * halfey * _halfT * 2.0f;
-        _integralFBz += twoKi * halfez * _halfT * 2.0f;
+        _integralFBx += twoKi * halfex * _halfT ; 
+        _integralFBy += twoKi * halfey * _halfT ;
+        _integralFBz += twoKi * halfez * _halfT;
 
         gx += _integralFBx;
         gy += _integralFBy;

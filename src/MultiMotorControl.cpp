@@ -379,15 +379,15 @@ void MultiMotor_SetFootTorque(int footIndex, double torque) {
 }
 
 // 设置脚电机 KP 参数
-void MultiMotor_SetFootKp(int footIndex, double kp) {
-    if (footIndex >= 0 && footIndex < MOTOR_FOOT) {
-        gFootRuntime[footIndex].kp = kp;
-    }
-}
+// void MultiMotor_SetFootKp(int footIndex, double kp) {
+//     if (footIndex >= 0 && footIndex < MOTOR_FOOT) {
+//         gFootRuntime[footIndex].kp = kp;
+//     }
+// }
 
 // 设置脚电机 KD 参数
-void MultiMotor_SetFootKd(int footIndex, double kd) {
-    if (footIndex >= 0 && footIndex < MOTOR_FOOT) {
-        gFootRuntime[footIndex].kd = kd;
-    }
-}
+// void MultiMotor_SetFootKd(int footIndex, double kd) {
+//     if (footIndex >= 0 && footIndex < MOTOR_FOOT) {
+//         gFootRuntime[footIndex].kd = kd;
+//     }
+// }
