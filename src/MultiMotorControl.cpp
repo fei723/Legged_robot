@@ -130,7 +130,7 @@ void MultiMotor_Init() {
         MWClearErrors(footCfg.busId, footCfg.motorId);
         MWSetLinearCount(footCfg.busId, footCfg.motorId, 0);
         MWSetAxisState(footCfg.busId, footCfg.motorId, MW_AXIS_STATE_CLOSED_LOOP_CONTROL);
-        MWSetControllerMode(footCfg.busId, footCfg.motorId, MW_POSITION_CONTROL, MW_MIT_INPUT);
+        MWSetControllerMode(footCfg.busId, footCfg.motorId, MW_TORQUE_CONTROL, MW_DIRECT_CONTROL_INPUT);
         
         footRt.target_torque = 0.0;
         footRt.kp = DEFAULT_KP;
@@ -266,13 +266,6 @@ void MultiMotor_ControlLoop() {
                 MotorConfig& footCfg = gFootMotors[i];
                 FootMotorRuntime& footRt = gFootRuntime[i];
                 
-                // 状态看门狗
-                if (footCfg.dataPtr->heartBeat.currentState != MW_AXIS_STATE_CLOSED_LOOP_CONTROL) {
-                    if (now - footRt.last_heartbeat_check >= 1000) {
-                        footRt.last_heartbeat_check = now;
-                        MWSetAxisState(footCfg.busId, footCfg.motorId, MW_AXIS_STATE_CLOSED_LOOP_CONTROL);
-                    }
-                }
                 
                 // 发送力矩控制指令
                 MW_MIT_CTRL mitCmd;
@@ -284,6 +277,7 @@ void MultiMotor_ControlLoop() {
                 mitCmd.torque = (float)footRt.target_torque;
                 
                 MWMitControl(footCfg.busId, footCfg.motorId, &mitCmd);
+                // MWTorqueControl(footCfg.busId, footCfg.motorId, footRt.target_torque);
             }
         }
     }
