@@ -3,7 +3,7 @@
 
 #include <Arduino.h>
 #include "filter.h"
-#include "imu_driver.h"
+
 
 #define CLAMP(x, lower, upper) (min(upper, max(x, lower)))
 #define SCK_PIN            SCK
