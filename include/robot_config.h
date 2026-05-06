@@ -14,8 +14,8 @@
 // #define CAN_TX_PIN         GPIO_NUM_18  
 // #define CAN_RX_PIN         GPIO_NUM_17  
 
-#define SBUS_RX            A0   
-#define SBUS_TX            A1   
+#define SBUS_RX            D12   
+#define SBUS_TX            D13   
 
 #define RXD1               D10
 #define TXD1               D11

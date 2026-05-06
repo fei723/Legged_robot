@@ -3,7 +3,8 @@
 
 #include <Arduino.h>
 #include "robot_config.h"
-
+#include "driver/uart.h"
+#include "driver/gpio.h"
 
 #define SBUS_SIGNAL_OK          0x00
 #define SBUS_SIGNAL_LOST        0x01

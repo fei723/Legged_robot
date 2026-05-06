@@ -20,6 +20,7 @@
 ICM45686_Driver imu(SPI, CS_PIN);
 MahonyFilter mahony(0.2f, 0.005f); // kp=0.2, ki=0.005
 PIDController balancePID(1.0f, 0.0f, 0.05f, 0.0f, 1.5f);
+FUTABA_SBUS sbus;
 
 // ================= 任务句柄与同步对象 =================
 TaskHandle_t xImuTaskHandle;
@@ -123,6 +124,7 @@ void vControlTask(void *pvParameters) {
 // ================= 任务 3: 通信与监控 (低优先级) =================
 void vCommTask(void *pvParameters) {
     TickType_t xLastPrintTime = xTaskGetTickCount();
+    TickType_t xLastSbusPrintTime = xTaskGetTickCount();
     
     // 初始化默认目标值
     gData.targetY = 0.20;
@@ -130,6 +132,13 @@ void vCommTask(void *pvParameters) {
     gData.targetPitch = 0;
 
     for (;;) {
+        // --- 处理 SBUS 数据 ---
+        sbus.FeedLine();
+        if (sbus.toChannels == 1) {
+            sbus.UpdateChannels();
+            sbus.toChannels = 0;
+        }
+
         // --- 处理串口命令 ---
         if (Serial.available() > 0) {
             char c = Serial.read();
@@ -161,26 +170,38 @@ void vCommTask(void *pvParameters) {
             }
         }
 
-        // --- 定时打印 (20Hz) ---
-        if (xTaskGetTickCount() - xLastPrintTime > pdMS_TO_TICKS(50)) {
-            xLastPrintTime = xTaskGetTickCount();
+        // --- 定时打印姿态数据 (20Hz) ---
+        // if (xTaskGetTickCount() - xLastPrintTime > pdMS_TO_TICKS(50)) {
+        //     xLastPrintTime = xTaskGetTickCount();
             
-            // 读取姿态用于打印 (加锁)
-            float r, p, y;
-            if (xSemaphoreTake(xImuMutex, pdMS_TO_TICKS(2)) == pdTRUE) {
-                r = gData.roll;
-                p = gData.pitch;
-                y = gData.yaw;
-                xSemaphoreGive(xImuMutex);
-            } else {
-                r=p=y=0; // 获取失败给个默认值
-            }
+        //     // 读取姿态用于打印 (加锁)
+        //     float r, p, y;
+        //     if (xSemaphoreTake(xImuMutex, pdMS_TO_TICKS(2)) == pdTRUE) {
+        //         r = gData.roll;
+        //         p = gData.pitch;
+        //         y = gData.yaw;
+        //         xSemaphoreGive(xImuMutex);
+        //     } else {
+        //         r=p=y=0; // 获取失败给个默认值
+        //     }
 
-            Serial.printf("Roll:%.2f, Pitch:%.2f, Yaw:%.2f\n", r, p, y);
+        //     Serial.printf("[IMU] Roll:%.2f, Pitch:%.2f, Yaw:%.2f\n", r, p, y);
+        // }
+
+        // --- 定时打印 SBUS 数据 (10Hz) ---
+        if (xTaskGetTickCount() - xLastSbusPrintTime > pdMS_TO_TICKS(100)) {
+            xLastSbusPrintTime = xTaskGetTickCount();
+            
+            Serial.printf("[SBUS] ");
+            for (int i = 1; i <= 10; i++) {  // 只显示前10个通道
+                Serial.printf("CH%d:%4d ", i, sbus.Channel(i));
+                if (i % 5 == 0) Serial.print("\n       ");
+            }
+            Serial.printf("| FS:%d\n", sbus.Failsafe());
         }
 
         // 这里的延时比较随意，不影响核心控制
-        vTaskDelay(pdMS_TO_TICKS(10)); 
+        vTaskDelay(pdMS_TO_TICKS(1)); 
     }
 }
 
@@ -200,6 +221,9 @@ void setup() {
     // 初始化电机
     MultiMotor_Init();
 
+    // 初始化 SBUS
+    sbus.begin();
+    
     // 创建互斥量
     xImuMutex = xSemaphoreCreateMutex();
 

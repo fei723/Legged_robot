@@ -8,6 +8,8 @@ void FUTABA_SBUS::begin(){
 	int16_t loc_servos[18]    = {
   			1023,1023,1023,1023,1023,1023,1023,1023,1023,1023,1023,1023,1023,1023,1023,1023,0,0};
   	port.begin(BAUDRATE, SERIAL_8N1, SBUS_RX, SBUS_TX); 
+    // uart_set_line_inverse(UART_NUM_2, UART_SIGNAL_RXD_INV);
+    gpio_matrix_in(SBUS_RX, U2RXD_IN_IDX, true);
 
 	memcpy(sbusData,loc_sbusData,25);
 	memcpy(channels,loc_channels,18);
