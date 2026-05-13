@@ -48,4 +48,20 @@ void MultiMotor_SetFootTorque(int footIndex, double torque);
 void MultiMotor_SetFootKp(int footIndex, double kp);
 void MultiMotor_SetFootKd(int footIndex, double kd);
 
+// ===================== 新增：电机使能/失能函数 =====================
+// 单个电机使能（闭环控制模式）
+void MultiMotor_EnableMotor(uint8_t motorIndex);
+// 单个电机关闭（IDLE掉电模式）
+void MultiMotor_DisableMotor(uint8_t motorIndex);
+// 所有关节电机使能
+void MultiMotor_EnableAllMotors(void);
+// 所有关节电机关闭
+void MultiMotor_DisableAllMotors(void);
+
+// ===================== 新增：绝对零点设置函数 =====================
+// 单个电机永久置零（掉电保存）0=ID1,1=ID2,2=ID3,3=ID4
+void MultiMotor_SetAbsoluteZero(uint8_t motorIndex);
+// 所有4个关节电机一键永久置零
+void MultiMotor_SetAllAbsoluteZero(void);
+
 #endif

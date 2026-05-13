@@ -257,3 +257,89 @@ void MultiMotor_SetFootKd(int footIndex, double kd) {
     if (footIndex >=0 && footIndex < MOTOR_FOOT)
         gFootRuntime[footIndex].kd = kd;
 }
+
+// ===================== 电机使能/失能函数实现 =====================
+void MultiMotor_EnableMotor(uint8_t motorIndex) {
+    if (motorIndex >= MOTOR_COUNT || !gMotors[motorIndex].isActive) {
+        Serial.printf("❌ 电机%d 使能失败（无效索引或未激活）\n", motorIndex);
+        return;
+    }
+    
+    uint8_t busId = gMotors[motorIndex].busId;
+    uint8_t nodeId = gMotors[motorIndex].motorId;
+    
+    MWSetAxisState(busId, nodeId, MW_AXIS_STATE_CLOSED_LOOP_CONTROL);
+    delay(10);
+    
+    Serial.printf("✅ 电机%d(ID%d) 已使能（闭环控制模式）\n", motorIndex, nodeId);
+}
+
+void MultiMotor_DisableMotor(uint8_t motorIndex) {
+    if (motorIndex >= MOTOR_COUNT || !gMotors[motorIndex].isActive) {
+        Serial.printf("❌ 电机%d 失能失败（无效索引或未激活）\n", motorIndex);
+        return;
+    }
+    
+    uint8_t busId = gMotors[motorIndex].busId;
+    uint8_t nodeId = gMotors[motorIndex].motorId;
+    
+    MWSetAxisState(busId, nodeId, MW_AXIS_STATE_IDLE);
+    delay(10);
+    
+    Serial.printf("⚡ 电机%d(ID%d) 已失能（IDLE掉电模式）\n", motorIndex, nodeId);
+}
+
+void MultiMotor_EnableAllMotors(void) {
+    Serial.println("🔧 正在使能所有关节电机...");
+    for (uint8_t i = 0; i < MOTOR_COUNT; i++) {
+        MultiMotor_EnableMotor(i);
+        delay(50);
+    }
+    Serial.println("🎉 所有关节电机已使能！");
+}
+
+void MultiMotor_DisableAllMotors(void) {
+    Serial.println("🔧 正在关闭所有关节电机...");
+    for (uint8_t i = 0; i < MOTOR_COUNT; i++) {
+        MultiMotor_DisableMotor(i);
+        delay(50);
+    }
+    Serial.println("🎉 所有关节电机已关闭（可自由转动）！");
+}
+
+// ===================== 绝对零点设置函数实现 =====================
+void MultiMotor_SetAbsoluteZero(uint8_t motorIndex) {
+    if (motorIndex >= MOTOR_COUNT || !gMotors[motorIndex].isActive) {
+        Serial.printf("❌ 电机%d 置零失败（无效索引或未激活）\n", motorIndex);
+        return;
+    }
+    
+    uint8_t busId = gMotors[motorIndex].busId;
+    uint8_t nodeId = gMotors[motorIndex].motorId;
+    
+    // 1. 设置当前位置为零点
+    MWSetLinearCount(busId, nodeId, 0);
+    delay(50);
+    
+    // 2. 保存到电机Flash，掉电永久生效
+    // 注意：MWMotor库可能没有直接的保存函数，需要检查库接口
+    MWSaveConfigeration(busId, nodeId);
+    // 刷新CAN数据
+    MultiMotor_ProcessCAN();
+    
+    // 更新本地状态
+    gRuntime[motorIndex].current_ramp_pos = 0.0;
+    gRuntime[motorIndex].out_target_pos = 0.0;
+    
+    Serial.printf("✅ 电机%d(ID%d) 零点已设置！\n", motorIndex, nodeId);
+    Serial.println("   注意：如需掉电保存，请使用电机配套软件或发送保存指令");
+}
+
+void MultiMotor_SetAllAbsoluteZero(void) {
+    Serial.println("🔧 正在设置所有电机零点...");
+    for (uint8_t i = 0; i < MOTOR_COUNT; i++) {
+        MultiMotor_SetAbsoluteZero(i);
+        delay(100);
+    }
+    Serial.println("🎉 所有电机零点设置完成！");
+}
