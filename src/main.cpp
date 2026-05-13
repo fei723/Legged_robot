@@ -108,14 +108,14 @@ void vControlTask(void *pvParameters) {
         RightInverseKinematics(gData.targetX, gData.targetY, gData.targetPitch, right_angle);
         LeftInverseKinematics(gData.targetX, gData.targetY, gData.targetPitch, left_angle);
         // 4. 下发控制指令
-        // MultiMotor_SetTargetPos(0, left_angle[0]);
-        // MultiMotor_SetTargetPos(1, left_angle[1]);
-        // MultiMotor_SetTargetPos(2, right_angle[0]);
-        // MultiMotor_SetTargetPos(3, right_angle[1]);
-        MultiMotor_SetTargetPos(0, 0);
-        MultiMotor_SetTargetPos(1, 0);
-        MultiMotor_SetTargetPos(2, 0);
-        MultiMotor_SetTargetPos(3, 0);
+        MultiMotor_SetTargetPos(0, left_angle[0]);
+        MultiMotor_SetTargetPos(1, left_angle[1]);
+        MultiMotor_SetTargetPos(2, right_angle[0]);
+        MultiMotor_SetTargetPos(3, right_angle[1]);
+        // MultiMotor_SetTargetPos(0, 0);
+        // MultiMotor_SetTargetPos(1, 0);
+        // MultiMotor_SetTargetPos(2, 0);
+        // MultiMotor_SetTargetPos(3, 0);
 
         // 轮式力矩控制
         // MultiMotor_SetFootTorque(0, balance_torque);
