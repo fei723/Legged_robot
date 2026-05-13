@@ -245,3 +245,200 @@ void loop() {
     // 为了防止某些核心看门狗报错，可以留个空延时
     delay(1000);
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// #include <Arduino.h>
+// #include "MWMotor.h"
+// #include <ACAN_ESP32.h>
+// #define PI 3.141592653f
+// // ==================== 硬件配置 ====================
+// #define CAN_BAUDRATE      1000000
+// #define CAN_TX_PIN        14
+// #define CAN_RX_PIN        13
+// #define CAN_BUS_ID        0
+// #define GEAR_RATIO        8.0f          // 你的减速比
+// #define MIT_MAX_POS       12.5f         // 协议最大弧度
+// #define CONTROL_PERIOD_MS 10            // 控制周期10ms（和你工程一致）
+
+// // ==================== 斜坡/控制参数 ====================
+// float g_target_pos = 0.0f;     // 输出轴目标位置(圈)
+// float g_current_ramp_pos = 0.0f;// 输出轴斜坡平滑位置(圈)
+// float g_vel_limit = 2.0f;      // 速度限制(圈/秒)
+// float g_kp = 0.15f;           // 刚度
+// float g_kd = 0.005f;           // 阻尼
+
+// // ==================== 电机全局变量 ====================
+// MW_MOTOR_DATA testMotorData;
+// MW_MOTOR_ACCESS_INFO testMotor;
+// uint32_t last_control_time = 0;
+// uint32_t last_print = 0;
+// const uint16_t PRINT_INTERVAL = 100;
+
+// // ==================== CAN发送函数 ====================
+// void MotorBusSend_test(uint8_t busId, uint8_t canId, uint8_t *data, uint8_t dataSize) {
+//     CANMessage msg;
+//     msg.id = canId;
+//     msg.len = dataSize;
+//     memcpy(msg.data, data, dataSize);
+//     ACAN_ESP32::can.tryToSend(msg);
+// }
+// void MotorNotice_test(uint8_t busId, uint8_t nodeId, MW_CMD_ID cmdId) {}
+
+// // ==================== 串口指令解析 ====================
+// void parseSerialCommand() {
+//     if (Serial.available() > 0) {
+//         String cmd = Serial.readStringUntil('\n');
+//         cmd.trim();
+//         if (cmd.length() == 0) return;
+
+//         char type = cmd.charAt(0);
+//         float value = cmd.substring(1).toFloat();
+
+//         switch (type) {
+//             case 'P': case 'p':
+//                 g_target_pos = value;
+//                 Serial.printf("✅ 输出轴目标: %.3f 圈\n", g_target_pos);
+//                 break;
+//             case 'K': case 'k':
+//                 g_kp = value;
+//                 Serial.printf("✅ KP: %.4f\n", g_kp);
+//                 break;
+//             case 'D': case 'd':
+//                 g_kd = value;
+//                 Serial.printf("✅ KD: %.4f\n", g_kd);
+//                 break;
+//             case 'V': case 'v':
+//                 g_vel_limit = value;
+//                 Serial.printf("✅ 速度限制: %.2f 圈/秒\n", g_vel_limit);
+//                 break;
+//             default:
+//                 Serial.println("❌ 指令：P位置 KKP DKD V速度");
+//                 break;
+//         }
+//     }
+// }
+
+// // ==================== 电机初始化 ====================
+// void MIT_Test_Init_test(uint8_t nodeID) {
+//     ACAN_ESP32_Settings settings(CAN_BAUDRATE);
+//     settings.mTxPin = (gpio_num_t)CAN_TX_PIN;
+//     settings.mRxPin = (gpio_num_t)CAN_RX_PIN;
+
+//     if (!ACAN_ESP32::can.begin(settings)) {
+//         Serial.println("CAN 初始化成功 ✅");
+//     } else {
+//         Serial.println("CAN 失败");
+//         while (1) delay(1000);
+//     }
+
+//     // 注册电机
+//     testMotor.busId       = CAN_BUS_ID;
+//     testMotor.nodeId      = nodeID;
+//     testMotor.motorData   = &testMotorData;
+//     testMotor.sender      = MotorBusSend_test;
+//     testMotor.notifier    = MotorNotice_test;
+//     MWRegisterMotor(testMotor);
+
+//     // 电机初始化指令
+//     MWClearErrors          (CAN_BUS_ID, nodeID);
+//     MWSetLinearCount       (CAN_BUS_ID, nodeID, 0);
+//     MWSetAxisState         (CAN_BUS_ID, nodeID, MW_AXIS_STATE_CLOSED_LOOP_CONTROL);
+//     MWSetControllerMode    (CAN_BUS_ID, nodeID, MW_POSITION_CONTROL, MW_MIT_INPUT);
+
+//     // 上电同步：斜坡位置=实际位置（零冲击）
+//     delay(100);
+//     float real_pos = testMotorData.encoderEstimates.encoderPosEstimate;
+//     g_current_ramp_pos = real_pos / GEAR_RATIO;
+//     g_target_pos = g_current_ramp_pos;
+
+//     Serial.printf("电机%d初始化完成 | 平滑斜坡已启用\n", nodeID);
+//     Serial.println("--- 调试指令 ---");
+//     Serial.println("P0.5  目标位置(圈)");
+//     Serial.println("K0.15 刚度");
+//     Serial.println("D0.005阻尼");
+//     Serial.println("V2.0  速度限制(圈/秒)");
+// }
+
+// // ==================== 核心：位置斜坡平滑算法（复刻你的工程） ====================
+// void positionRampControl() {
+//     uint32_t now = millis();
+//     if (now - last_control_time >= CONTROL_PERIOD_MS) {
+//         last_control_time = now;
+
+//         // 计算最大步长（速度限制）
+//         double max_step = g_vel_limit * (CONTROL_PERIOD_MS / 1000.0);
+//         // 计算位置误差
+//         double error = g_target_pos - g_current_ramp_pos;
+
+//         // 斜坡平滑（和你工程完全一致）
+//         if (error > max_step) {
+//             g_current_ramp_pos += max_step;
+//         } else if (error < -max_step) {
+//             g_current_ramp_pos -= max_step;
+//         } else {
+//             g_current_ramp_pos = g_target_pos;
+//         }
+//     }
+// }
+
+// // ==================== MIT控制发送 ====================
+// void MIT_Test_Run(uint8_t nodeID) {
+//     // 处理CAN反馈
+//     CANMessage rxMsg;
+//     while (ACAN_ESP32::can.receive(rxMsg)) {
+//         MWReceiver(CAN_BUS_ID, rxMsg.id, rxMsg.data);
+//     }
+
+//     // 1. 执行斜坡平滑
+//     positionRampControl();
+
+//     // 2. 单位转换：输出轴圈 → 协议要求的弧度
+//     float target_rad = g_current_ramp_pos * 2 * PI;
+//     // 限制在协议量程内
+//     target_rad = constrain(target_rad, -MIT_MAX_POS, MIT_MAX_POS);
+
+//     // 3. 发送MIT指令
+//     MW_MIT_CTRL mitCmd;
+//     memset(&mitCmd, 0, sizeof(MW_MIT_CTRL));
+//     mitCmd.pos    = target_rad;
+//     mitCmd.vel    = 0.0f;
+//     mitCmd.kp     = g_kp;
+//     mitCmd.kd     = g_kd;
+//     mitCmd.torque = 0.0f;
+//     MWMitControl(CAN_BUS_ID, nodeID, &mitCmd);
+
+//     // 4. 打印调试信息
+//     uint32_t now = millis();
+//     if (now - last_print >= PRINT_INTERVAL) {
+//         last_print = now;
+//         float real_pos = testMotorData.encoderEstimates.encoderPosEstimate;
+//         float real_output = real_pos / GEAR_RATIO;
+//         Serial.printf("🎯 目标:%.3f | 📍 实际:%.3f | ⚡ 斜坡:%.3f\n", 
+//                       g_target_pos, real_output, g_current_ramp_pos);
+//     }
+// }
+
+// // ==================== 主函数 ====================
+// void setup() {
+//     Serial.begin(115200);
+//     delay(1000);
+//     MIT_Test_Init_test(6);
+// }
+
+// void loop() {
+//     parseSerialCommand();
+//     MIT_Test_Run(6);
+//     delay(10);
+// }

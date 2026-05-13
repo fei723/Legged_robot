@@ -2,11 +2,14 @@
 #define MULTI_MOTOR_CONFIG_H
 
 // ================= 声明=================
-// 下发统一为圈数，比如发送一圈  MultiMotor_SetTargetPos （0, 1.0f）  单位：圈
-
+// 支持两种输入方式：
+// 1. 圈数输入（推荐）：MultiMotor_SetTargetPos_Rev(0, 1.0f)  单位：圈
+// 2. 弧度输入（兼容）：MultiMotor_SetTargetPos(0, 6.283f)   单位：rad
+// 内部统一转换为输出轴圈数，斜坡平滑后发送电机
 
 #include <Arduino.h>
 #include "MWMotor.h"
+#define PI 3.141592653f
 
 // ================= 用户配置区 =================
 
@@ -27,47 +30,43 @@
 #define DEFAULT_KD 0.01
 #define DEFAULT_VEL_LIMIT 0.5     // 默认速度上限 (圈/秒)
 
-// 机械参数 (所有电机假设相同，若不同需改为数组)
+// 机械参数
 const double GEAR_RATIO = 8.0;
-const double POS_SCALE_ERROR = 0.7853978825673086; 
+// MIT协议固定参数
+const double MIT_MAX_POS = 12.5;  // 输出轴最大弧度(rad)
 
 // ================= 数据结构定义 =================
-
 struct MotorConfig {
     uint8_t motorId;      // CAN Node ID (例如 3, 4)
     uint8_t busId;        // CAN Bus ID (通常为 0)
     
-    // 运行时指针 (程序自动初始化)
     MW_MOTOR_DATA* dataPtr;
     MW_MOTOR_ACCESS_INFO accessInfo;
     bool isActive;
 };
 
-// 【关键】电机实例配置表
-// 格式：{NodeID, BusID}
-// 顺序对应电机序号：gMotors[0] -> ID 3, gMotors[1] -> ID 4
 extern MotorConfig gMotors[MOTOR_COUNT];
-
-// 脚电机实例
 extern MotorConfig gFootMotors[MOTOR_FOOT];
 
 // ================= 外部接口 =================
 void MultiMotor_Init();
 
-// 控制函数（供主程序调用）
-void MultiMotor_ProcessCAN();      // 处理 CAN 数据
-void MultiMotor_ProcessSerial();    // 处理串口命令
-void MultiMotor_ControlLoop();      // 控制算法循环
-void MultiMotor_Monitor();          // 监控打印
+void MultiMotor_ProcessCAN();      
+void MultiMotor_ProcessSerial();    
+void MultiMotor_ControlLoop();      
+void MultiMotor_Monitor();          
 
-// 电机控制接口
-void MultiMotor_SetTargetPos(int motorIndex, double targetRad);  // 设置目标弧度
-void MultiMotor_SetVelLimit(int motorIndex, double velLimit);     // 设置速度限制
-void MultiMotor_SetTargetVel(int motorIndex, double targetVel);   // 设置目标速度
+// 原有接口（保留，弧度输入，兼容旧代码）
+void MultiMotor_SetTargetPos(int motorIndex, double targetRad);  
+// 新增接口（推荐，圈数输入，你验证的精准控制）
+void MultiMotor_SetTargetPos_Rev(int motorIndex, double targetRev);
 
-// 脚电机控制接口（纯力矩控制）
-void MultiMotor_SetFootTorque(int footIndex, double torque);  // 设置脚电机目标力矩
-void MultiMotor_SetFootKp(int footIndex, double kp);          // 设置脚电机 KP 参数
-void MultiMotor_SetFootKd(int footIndex, double kd);          // 设置脚电机 KD 参数
+void MultiMotor_SetVelLimit(int motorIndex, double velLimit);     
+void MultiMotor_SetTargetVel(int motorIndex, double targetVel);  
+
+// 脚电机控制接口（不变）
+void MultiMotor_SetFootTorque(int footIndex, double torque);
+void MultiMotor_SetFootKp(int footIndex, double kp);
+void MultiMotor_SetFootKd(int footIndex, double kd);
 
 #endif
