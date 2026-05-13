@@ -87,7 +87,8 @@ void vControlTask(void *pvParameters) {
     TickType_t xLastWakeTime = xTaskGetTickCount();
     const TickType_t xFrequency = pdMS_TO_TICKS(10); // 10ms = 100Hz
     
-    float angle[2];
+    float left_angle[2];
+    float right_angle[2];
     float currentPitch = 0.0f;
 
     for (;;) {
@@ -104,14 +105,21 @@ void vControlTask(void *pvParameters) {
 
         // 3. 逆运动学解算
         // 读取当前的目标值（这些值由通信任务修改，基本类型读写是原子的，或者你也可以加锁）
-        RightInverseKinematics(gData.targetX, gData.targetY, gData.targetPitch, angle);
-        
+        RightInverseKinematics(gData.targetX, gData.targetY, gData.targetPitch, right_angle);
+        LeftInverseKinematics(gData.targetX, gData.targetY, gData.targetPitch, left_angle);
         // 4. 下发控制指令
-        MultiMotor_SetTargetPos(0, angle[0]);
-        MultiMotor_SetTargetPos(1, angle[1]);
+        // MultiMotor_SetTargetPos(0, left_angle[0]);
+        // MultiMotor_SetTargetPos(1, left_angle[1]);
+        // MultiMotor_SetTargetPos(2, right_angle[0]);
+        // MultiMotor_SetTargetPos(3, right_angle[1]);
+        MultiMotor_SetTargetPos(0, 0);
+        MultiMotor_SetTargetPos(1, 0);
+        MultiMotor_SetTargetPos(2, 0);
+        MultiMotor_SetTargetPos(3, 0);
 
         // 轮式力矩控制
-        MultiMotor_SetFootTorque(0, balance_torque);
+        // MultiMotor_SetFootTorque(0, balance_torque);
+        // MultiMotor_SetFootTorque(1, -balance_torque);
 
         // 5. 电机底层循环 (假设需要频繁调用)
         MultiMotor_ControlLoop();
@@ -434,11 +442,21 @@ void loop() {
 // void setup() {
 //     Serial.begin(115200);
 //     delay(1000);
-//     MIT_Test_Init_test(6);
+//     MIT_Test_Init_test(1);
 // }
 
 // void loop() {
 //     parseSerialCommand();
-//     MIT_Test_Run(6);
+//     MIT_Test_Run(1);
 //     delay(10);
 // }
+
+
+
+
+
+
+
+
+
+

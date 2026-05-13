@@ -132,8 +132,8 @@ int LeftInverseKinematics(float x, float y, float p, float* ax) {
     aDEH = PI - aDEC - aOEC;
 
 
-    ax[0] = -aBAG;
-    ax[1] = aDEH;
+    ax[0] = aBAG;
+    ax[1] = -aDEH;
     // ax[0] = ArcToAngle(aBAG);
     // ax[1] = ArcToAngle(aDEH);
 
