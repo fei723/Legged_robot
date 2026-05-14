@@ -108,14 +108,14 @@ void vControlTask(void *pvParameters) {
         RightInverseKinematics(gData.targetX, gData.targetY, gData.targetPitch, right_angle);
         LeftInverseKinematics(gData.targetX, gData.targetY, gData.targetPitch, left_angle);
         // 4. 下发控制指令
-        // MultiMotor_SetTargetPos(0, left_angle[0]);
-        // MultiMotor_SetTargetPos(1, left_angle[1]);
-        // MultiMotor_SetTargetPos(2, right_angle[0]);
-        // MultiMotor_SetTargetPos(3, right_angle[1]);
-        MultiMotor_SetTargetPos(0, 0);
-        MultiMotor_SetTargetPos(1, 0);
-        MultiMotor_SetTargetPos(2, 0);
-        MultiMotor_SetTargetPos(3, 0);
+        MultiMotor_SetTargetPos(0, left_angle[0]);
+        MultiMotor_SetTargetPos(1, left_angle[1]);
+        MultiMotor_SetTargetPos(2, right_angle[0]);
+        MultiMotor_SetTargetPos(3, right_angle[1]);
+        // MultiMotor_SetTargetPos(0, 0);
+        // MultiMotor_SetTargetPos(1, 0);
+        // MultiMotor_SetTargetPos(2, 0);
+        // MultiMotor_SetTargetPos(3, 0);
 
         // 轮式力矩控制
         // MultiMotor_SetFootTorque(0, balance_torque);
@@ -209,16 +209,17 @@ void vCommTask(void *pvParameters) {
         // }
 
         // --- 定时打印 SBUS 数据 (10Hz) ---
-        // if (xTaskGetTickCount() - xLastSbusPrintTime > pdMS_TO_TICKS(100)) {
-        //     xLastSbusPrintTime = xTaskGetTickCount();
+        if (xTaskGetTickCount() - xLastSbusPrintTime > pdMS_TO_TICKS(100)) {
+            xLastSbusPrintTime = xTaskGetTickCount();
             
-        //     Serial.printf("[SBUS] ");
-        //     for (int i = 1; i <= 10; i++) {  // 只显示前10个通道
-        //         Serial.printf("CH%d:%4d ", i, sbus.Channel(i));
-        //         if (i % 5 == 0) Serial.print("\n       ");
-        //     }
-        //     Serial.printf("| FS:%d\n", sbus.Failsafe());
-        // }
+            Serial.printf("[SBUS] ");
+            for (int i = 1; i <= 10; i++) {  // 只显示前10个通道
+                Serial.printf("CH%d:%4d ", i, sbus.Channel(i));
+                // if (i % 5 == 0) Serial.print("\n       ");
+            }
+            Serial.print("\n       ");
+            // Serial.printf("| FS:%d\n", sbus.Failsafe());
+        }
 
         // 这里的延时比较随意，不影响核心控制
         vTaskDelay(pdMS_TO_TICKS(1)); 

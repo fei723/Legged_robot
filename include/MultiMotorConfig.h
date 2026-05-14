@@ -13,7 +13,7 @@
 #define CAN_BAUDRATE   1000000
 #define CONTROL_PERIOD_MS 2
 
-#define DEFAULT_VEL_LIMIT 3.14
+#define DEFAULT_VEL_LIMIT 5.0
 const double GEAR_RATIO = 8.0;
 const double MIT_MAX_POS = 12.5;
 
