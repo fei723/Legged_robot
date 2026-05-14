@@ -3,11 +3,10 @@
 
 #include <Arduino.h>
 #include "MWMotor.h"
-#define PI 3.141592653f
+// #define PI 3.141592653f
 
 #define MOTOR_COUNT 4
 #define MOTOR_FOOT 2
-
 #define CAN_TX_PIN     14
 #define CAN_RX_PIN     13
 #define CAN_BUS_ID     0
@@ -22,8 +21,9 @@ const double MIT_MAX_POS = 12.5;
 struct MotorConfig {
     uint8_t motorId;
     uint8_t busId;
-    double kp;  // 独立刚度
-    double kd;  // 独立阻尼
+    double kp;
+    double kd;
+    float encoder_zero;
 
     MW_MOTOR_DATA* dataPtr;
     MW_MOTOR_ACCESS_INFO accessInfo;

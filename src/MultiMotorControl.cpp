@@ -1,5 +1,6 @@
 #include "MultiMotorConfig.h"
 #include <ACAN_ESP32.h>
+#include <Preferences.h>
 #include "IK.h"
 
 // ===================== 核心修改 =====================
@@ -79,7 +80,7 @@ void MultiMotor_Init() {
         
         MWRegisterMotor(cfg.accessInfo);
         MWClearErrors(cfg.busId, cfg.motorId);
-        MWSetLinearCount(cfg.busId, cfg.motorId, 0);
+        // MWSetLinearCount(cfg.busId, cfg.motorId, 0);
         MWSetAxisState(cfg.busId, cfg.motorId, MW_AXIS_STATE_CLOSED_LOOP_CONTROL);
         MWSetControllerMode(cfg.busId, cfg.motorId, MW_POSITION_CONTROL, MW_MIT_INPUT);
 
@@ -116,7 +117,7 @@ void MultiMotor_Init() {
         
         MWRegisterMotor(footCfg.accessInfo);
         MWClearErrors(footCfg.busId, footCfg.motorId);
-        MWSetLinearCount(footCfg.busId, footCfg.motorId, 0);
+        // MWSetLinearCount(footCfg.busId, footCfg.motorId, 0);
         MWSetAxisState(footCfg.busId, footCfg.motorId, MW_AXIS_STATE_CLOSED_LOOP_CONTROL);
         MWSetControllerMode(footCfg.busId, footCfg.motorId, MW_TORQUE_CONTROL, MW_DIRECT_CONTROL_INPUT);
         
@@ -126,12 +127,30 @@ void MultiMotor_Init() {
         footCfg.isActive = true;
     }
     
-    // 同步初始位置
+    // 从Flash加载零点并同步初始位置
     delay(100);
+    Preferences prefs;
+    if (prefs.begin("motor_zero", true)) {
+        Serial.println("📦 正在从Flash加载电机零点...");
+        for (int i = 0; i < MOTOR_COUNT; i++) {
+            char key[16];
+            snprintf(key, sizeof(key), "m%d_zero", i);
+            gMotors[i].encoder_zero = prefs.getFloat(key, 0.0f);
+            Serial.printf("   Motor%d 零点值: %.4f\n", i, gMotors[i].encoder_zero);
+        }
+        prefs.end();
+    } else {
+        Serial.println("⚠️ Flash无可用零点数据，使用默认值0");
+        for (int i = 0; i < MOTOR_COUNT; i++) {
+            gMotors[i].encoder_zero = 0.0f;
+        }
+    }
+
     for (int i = 0; i < MOTOR_COUNT; i++) {
-        float raw_rad = gMotors[i].dataPtr->encoderEstimates.encoderPosEstimate;
-        gRuntime[i].current_ramp_pos = raw_rad / GEAR_RATIO;
-        gRuntime[i].out_target_pos = gRuntime[i].current_ramp_pos;
+        gRuntime[i].current_ramp_pos = 0.0;
+        gRuntime[i].out_target_pos = 0.0;
+        Serial.printf("   Motor%d 零点值: %.4f, 上电后将移动到零点位置\n",
+                      i, gMotors[i].encoder_zero);
     }
 
     Serial.println(">>> System Ready.");
@@ -188,7 +207,7 @@ void MultiMotor_ControlLoop() {
             target_rad = constrain(target_rad, -MIT_MAX_POS, MIT_MAX_POS);
             MW_MIT_CTRL mitCmd;
             memset(&mitCmd, 0, sizeof(MW_MIT_CTRL));
-            mitCmd.pos    = (float)target_rad;
+            mitCmd.pos    = (float)(target_rad + cfg.encoder_zero / GEAR_RATIO *2*PI);
             mitCmd.vel    = 0.0;
             mitCmd.kp     = (float)rt.kp;
             mitCmd.kd     = (float)rt.kd;
@@ -229,9 +248,11 @@ void MultiMotor_SetTargetPos(int motorIndex, double targetRad) {
 void MultiMotor_SetTargetPos_Rev(int motorIndex, double targetRev) {
     if (motorIndex >= 0 && motorIndex < MOTOR_COUNT) {
         MotorRuntime& rt = gRuntime[motorIndex];
+        MotorConfig& cfg = gMotors[motorIndex];
         rt.out_target_pos = targetRev * 2 * PI;
         rt.sine_enabled = false;
-        rt.current_ramp_pos = gMotors[motorIndex].dataPtr->encoderEstimates.encoderPosEstimate / GEAR_RATIO;
+        float raw_encoder = cfg.dataPtr->encoderEstimates.encoderPosEstimate;
+        rt.current_ramp_pos = (raw_encoder - cfg.encoder_zero) / GEAR_RATIO;
     }
 }
 void MultiMotor_SetVelLimit(int motorIndex, double velLimit) {
@@ -308,31 +329,50 @@ void MultiMotor_DisableAllMotors(void) {
 }
 
 // ===================== 绝对零点设置函数实现 =====================
+
 void MultiMotor_SetAbsoluteZero(uint8_t motorIndex) {
     if (motorIndex >= MOTOR_COUNT || !gMotors[motorIndex].isActive) {
-        Serial.printf("❌ 电机%d 置零失败（无效索引或未激活）\n", motorIndex);
+        Serial.printf("❌ 电机%d 零点设置失败（无效索引或未激活）\n", motorIndex);
         return;
     }
-    
-    uint8_t busId = gMotors[motorIndex].busId;
-    uint8_t nodeId = gMotors[motorIndex].motorId;
-    
-    // 1. 设置当前位置为零点
-    MWSetLinearCount(busId, nodeId, 0);
-    delay(50);
-    
-    // 2. 保存到电机Flash，掉电永久生效
-    // 注意：MWMotor库可能没有直接的保存函数，需要检查库接口
-    MWSaveConfigeration(busId, nodeId);
-    // 刷新CAN数据
-    MultiMotor_ProcessCAN();
-    
-    // 更新本地状态
-    gRuntime[motorIndex].current_ramp_pos = 0.0;
-    gRuntime[motorIndex].out_target_pos = 0.0;
-    
-    Serial.printf("✅ 电机%d(ID%d) 零点已设置！\n", motorIndex, nodeId);
-    Serial.println("   注意：如需掉电保存，请使用电机配套软件或发送保存指令");
+
+    MotorConfig& cfg = gMotors[motorIndex];
+    MotorRuntime& rt = gRuntime[motorIndex];
+    uint8_t busId = cfg.busId;
+    uint8_t nodeId = cfg.motorId;
+    MW_MOTOR_ACCESS_INFO* motor = &(cfg.accessInfo);
+
+    CANMessage txMsg;
+    txMsg.id = ((uint16_t)nodeId << 5) | MW_GET_ENCODER_ESTIMATES_CMD;
+    txMsg.len = 8;
+    memset(txMsg.data, 0, 8);
+    ACAN_ESP32::can.tryToSend(txMsg);
+
+    delayMicroseconds(500);
+
+    CANMessage rxMsg;
+    while (ACAN_ESP32::can.receive(rxMsg)) {
+        MWReceiver(busId, rxMsg.id, rxMsg.data);
+    }
+
+    float raw_encoder = motor->motorData->encoderEstimates.encoderPosEstimate; 
+     cfg.encoder_zero = raw_encoder;  // 存储原始编码器值（非弧度） 
+ 
+     rt.current_ramp_pos = 0.0; 
+     rt.out_target_pos = 0.0; 
+ 
+     Preferences prefs; 
+     if (!prefs.begin("motor_zero", false)) { 
+         Serial.printf("❌ 电机%d Flash打开失败\n", motorIndex); 
+         return; 
+     } 
+ 
+     char key[16]; 
+     snprintf(key, sizeof(key), "m%d_zero", motorIndex); 
+     prefs.putFloat(key, cfg.encoder_zero);
+    prefs.end();
+
+    Serial.printf("✅ 电机%d 零点设置完成 | 编码器值: %.4f → 零点\n", motorIndex, raw_encoder);
 }
 
 void MultiMotor_SetAllAbsoluteZero(void) {
