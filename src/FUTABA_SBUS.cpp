@@ -224,8 +224,8 @@ void FUTABA_SBUS::UpdateMappedData(void) {
     };
     
     stick_right_x = mapToFloat(channels[0]);   // CH1
-    stick_right_y = -mapToFloat(channels[1]);  // CH2 (反向，上为正)
-    stick_left_y = -mapToFloat(channels[2]);   // CH3 (反向，上为正)
+    stick_right_y = mapToFloat(channels[1]);  // CH2 (反向，上为正)
+    stick_left_y = mapToFloat(channels[2]);   // CH3 (反向，上为正)
     stick_left_x = mapToFloat(channels[3]);    // CH4
     knob_ch9 = mapToFloat01(channels[8]);      // CH9 (旋钮: 0~1)
     knob_ch10 = mapToFloat01(channels[9]);     // CH10 (旋钮: 0~1)

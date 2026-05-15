@@ -13,7 +13,7 @@
 #define CAN_BAUDRATE   1000000
 #define CONTROL_PERIOD_MS 2
 
-#define DEFAULT_VEL_LIMIT 5.0
+#define DEFAULT_VEL_LIMIT 20.0
 const double GEAR_RATIO = 8.0;
 const double MIT_MAX_POS = 12.5;
 
@@ -47,6 +47,15 @@ void MultiMotor_SetTargetVel(int motorIndex, double targetVel);
 void MultiMotor_SetFootTorque(int footIndex, double torque);
 void MultiMotor_SetFootKp(int footIndex, double kp);
 void MultiMotor_SetFootKd(int footIndex, double kd);
+
+// 新增：关节电机KP设置
+void MultiMotor_SetKp(int motorIndex, double kp);
+
+// ===================== 脚电机使能/失能 =====================
+void MultiMotor_EnableFootMotor(uint8_t footIndex);
+void MultiMotor_DisableFootMotor(uint8_t footIndex);
+void MultiMotor_EnableAllFootMotors(void);
+void MultiMotor_DisableAllFootMotors(void);
 
 // ===================== 新增：电机使能/失能函数 =====================
 // 单个电机使能（闭环控制模式）

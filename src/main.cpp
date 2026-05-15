@@ -117,9 +117,9 @@ void vControlTask(void *pvParameters) {
         // MultiMotor_SetTargetPos(2, 0);
         // MultiMotor_SetTargetPos(3, 0);
 
-        // 轮式力矩控制
-        // MultiMotor_SetFootTorque(0, balance_torque);
-        // MultiMotor_SetFootTorque(1, -balance_torque);
+        //  轮式力矩控制
+        MultiMotor_SetFootTorque(0, balance_torque);
+        MultiMotor_SetFootTorque(1, -balance_torque);
 
         // 5. 电机底层循环 (假设需要频繁调用)
         MultiMotor_ControlLoop();
@@ -146,6 +146,32 @@ void vCommTask(void *pvParameters) {
             sbus.UpdateChannels();
             sbus.UpdateMappedData();
             sbus.toChannels = 0;
+            
+            // 使用右摇杆上下控制高度
+            // stick_right_y: -1.0(下) ~ 1.0(上)
+            // 注意：反解坐标系中 y 值越大表示脚的位置越低（向下），所以需要反向映射
+            float height_range = ConfigurationParameter.MaxHigh - ConfigurationParameter.MinLow;
+            float height_center = (ConfigurationParameter.MaxHigh + ConfigurationParameter.MinLow) / 2.0f;
+            gData.targetY = height_center - sbus.stick_right_y * height_range / 2.0f;  // 取反修正方向
+            gData.targetY = constrain(gData.targetY, ConfigurationParameter.MinLow, ConfigurationParameter.MaxHigh);
+            
+            // 使用旋钮K9控制关节电机KP参数 (0.0~1.0 -> 0.0~MotorConfig.KP)
+            // KP范围：0.0（最小）到 MotorConfig中设置的kp值（最大）
+            for (int i = 0; i < MOTOR_COUNT; i++) {
+                float kp_max = gMotors[i].kp;  // 使用MotorConfig中设置的KP作为上限
+                float target_kp = sbus.knob_ch9 * kp_max;  // 0.0 ~ kp_max
+                MultiMotor_SetKp(i, target_kp);
+            }
+            
+            // CH5拨档控制脚电机：位置1时开启，其他位置关闭
+            static bool foot_motors_enabled = false;
+            if (sbus.switch_ch5 == 1 && !foot_motors_enabled) {
+                MultiMotor_EnableAllFootMotors();
+                foot_motors_enabled = true;
+            } else if (sbus.switch_ch5 != 1 && foot_motors_enabled) {
+                MultiMotor_DisableAllFootMotors();
+                foot_motors_enabled = false;
+            }
         }
 
         // --- 处理串口命令 ---
@@ -210,23 +236,23 @@ void vCommTask(void *pvParameters) {
         // }
 
         // --- 定时打印 SBUS 数据 (10Hz) ---
-        if (xTaskGetTickCount() - xLastSbusPrintTime > pdMS_TO_TICKS(100)) {
-            xLastSbusPrintTime = xTaskGetTickCount();
+        // if (xTaskGetTickCount() - xLastSbusPrintTime > pdMS_TO_TICKS(100)) {
+        //     xLastSbusPrintTime = xTaskGetTickCount();
             
-            // Serial.printf("[SBUS RAW] ");
-            // for (int i = 1; i <= 10; i++) {
-            //     Serial.printf("CH%d:%4d ", i, sbus.Channel(i));
-            // }
-            // Serial.println();
+        //     // Serial.printf("[SBUS RAW] ");
+        //     // for (int i = 1; i <= 10; i++) {
+        //     //     Serial.printf("CH%d:%4d ", i, sbus.Channel(i));
+        //     // }
+        //     // Serial.println();
             
-            Serial.printf("[SBUS MAP] ");
-            Serial.printf("RX:%.2f RY:%.2f LX:%.2f LY:%.2f | ", 
-                         sbus.stick_right_x, sbus.stick_right_y,
-                         sbus.stick_left_x, sbus.stick_left_y);
-            Serial.printf("K9:%.2f K10:%.2f | ", sbus.knob_ch9, sbus.knob_ch10);
-            Serial.printf("S5:%d S6:%d S7:%d S8:%d\n", 
-                         sbus.switch_ch5, sbus.switch_ch6, sbus.switch_ch7, sbus.switch_ch8);
-        }
+        //     Serial.printf("[SBUS MAP] ");
+        //     Serial.printf("RX:%.2f RY:%.2f LX:%.2f LY:%.2f | ", 
+        //                  sbus.stick_right_x, sbus.stick_right_y,
+        //                  sbus.stick_left_x, sbus.stick_left_y);
+        //     Serial.printf("K9:%.2f K10:%.2f | ", sbus.knob_ch9, sbus.knob_ch10);
+        //     Serial.printf("S5:%d S6:%d S7:%d S8:%d\n", 
+        //                  sbus.switch_ch5, sbus.switch_ch6, sbus.switch_ch7, sbus.switch_ch8);
+        // }
 
         // 这里的延时比较随意，不影响核心控制
         vTaskDelay(pdMS_TO_TICKS(1)); 

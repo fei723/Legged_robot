@@ -6,11 +6,12 @@
 // ===================== 核心修改 =====================
 // 格式：{ 电机CANID, BUSID, 自定义KP, 自定义KD }
 // 每个电机独立配置，想改哪个改哪个！
+// KP增大可以提高响应速度，KD增大可以增加阻尼减少抖动
 MotorConfig gMotors[MOTOR_COUNT] = {
-    {1, 0, 5.0,  0.5 },  // 1号电机（特殊）
-    {2, 0, 5.0,  0.5 },  // 2号电机
-    {3, 0, 5.0,  0.5 },  // 3号电机
-    {4, 0, 5.0,  0.5 }   // 4号电机
+    {1, 0, 30.0,  0.5 },  // 1号电机（特殊）
+    {2, 0, 30.0,  0.5 },  // 2号电机
+    {3, 0, 30.0,  0.5 },  // 3号电机
+    {4, 0, 30.0,  0.5 }   // 4号电机
 };
 
 MotorConfig gFootMotors[MOTOR_FOOT] = {
@@ -86,7 +87,7 @@ void MultiMotor_Init() {
 
         rt.vel_limit = DEFAULT_VEL_LIMIT;
         // ================= 加载每个电机独立的 KP/KD =================
-        rt.kp = cfg.kp;
+        rt.kp = 0.0;  // 初始化为0，避免启动时扭矩过大
         rt.kd = cfg.kd;
 
         rt.sine_enabled = false;
@@ -259,6 +260,11 @@ void MultiMotor_SetVelLimit(int motorIndex, double velLimit) {
     if (motorIndex >= 0 && motorIndex < MOTOR_COUNT)
         gRuntime[motorIndex].vel_limit = velLimit;
 }
+
+void MultiMotor_SetKp(int motorIndex, double kp) {
+    if (motorIndex >= 0 && motorIndex < MOTOR_COUNT)
+        gRuntime[motorIndex].kp = kp;
+}
 void MultiMotor_SetTargetVel(int motorIndex, double targetVel) {
     if (motorIndex >= 0 && motorIndex < MOTOR_COUNT) {
         MotorRuntime& rt = gRuntime[motorIndex];
@@ -277,6 +283,55 @@ void MultiMotor_SetFootKp(int footIndex, double kp) {
 void MultiMotor_SetFootKd(int footIndex, double kd) {
     if (footIndex >=0 && footIndex < MOTOR_FOOT)
         gFootRuntime[footIndex].kd = kd;
+}
+
+// ===================== 脚电机使能/失能函数实现 =====================
+void MultiMotor_EnableFootMotor(uint8_t footIndex) {
+    if (footIndex >= MOTOR_FOOT || !gFootMotors[footIndex].isActive) {
+        Serial.printf("❌ 脚电机%d 使能失败（无效索引或未激活）\n", footIndex);
+        return;
+    }
+    
+    uint8_t busId = gFootMotors[footIndex].busId;
+    uint8_t nodeId = gFootMotors[footIndex].motorId;
+    
+    MWSetAxisState(busId, nodeId, MW_AXIS_STATE_CLOSED_LOOP_CONTROL);
+    delay(10);
+    
+    Serial.printf("✅ 脚电机%d(ID%d) 已使能\n", footIndex, nodeId);
+}
+
+void MultiMotor_DisableFootMotor(uint8_t footIndex) {
+    if (footIndex >= MOTOR_FOOT || !gFootMotors[footIndex].isActive) {
+        Serial.printf("❌ 脚电机%d 失能失败（无效索引或未激活）\n", footIndex);
+        return;
+    }
+    
+    uint8_t busId = gFootMotors[footIndex].busId;
+    uint8_t nodeId = gFootMotors[footIndex].motorId;
+    
+    MWSetAxisState(busId, nodeId, MW_AXIS_STATE_IDLE);
+    delay(10);
+    
+    Serial.printf("⚡ 脚电机%d(ID%d) 已失能\n", footIndex, nodeId);
+}
+
+void MultiMotor_EnableAllFootMotors(void) {
+    Serial.println("🔧 正在使能所有脚电机...");
+    for (uint8_t i = 0; i < MOTOR_FOOT; i++) {
+        MultiMotor_EnableFootMotor(i);
+        delay(50);
+    }
+    Serial.println("🎉 所有脚电机已使能！");
+}
+
+void MultiMotor_DisableAllFootMotors(void) {
+    Serial.println("🔧 正在关闭所有脚电机...");
+    for (uint8_t i = 0; i < MOTOR_FOOT; i++) {
+        MultiMotor_DisableFootMotor(i);
+        delay(50);
+    }
+    Serial.println("🎉 所有脚电机已关闭！");
 }
 
 // ===================== 电机使能/失能函数实现 =====================
