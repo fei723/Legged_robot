@@ -144,6 +144,7 @@ void vCommTask(void *pvParameters) {
         sbus.FeedLine();
         if (sbus.toChannels == 1) {
             sbus.UpdateChannels();
+            sbus.UpdateMappedData();
             sbus.toChannels = 0;
         }
 
@@ -212,13 +213,19 @@ void vCommTask(void *pvParameters) {
         if (xTaskGetTickCount() - xLastSbusPrintTime > pdMS_TO_TICKS(100)) {
             xLastSbusPrintTime = xTaskGetTickCount();
             
-            Serial.printf("[SBUS] ");
-            for (int i = 1; i <= 10; i++) {  // 只显示前10个通道
-                Serial.printf("CH%d:%4d ", i, sbus.Channel(i));
-                // if (i % 5 == 0) Serial.print("\n       ");
-            }
-            Serial.print("\n       ");
-            // Serial.printf("| FS:%d\n", sbus.Failsafe());
+            // Serial.printf("[SBUS RAW] ");
+            // for (int i = 1; i <= 10; i++) {
+            //     Serial.printf("CH%d:%4d ", i, sbus.Channel(i));
+            // }
+            // Serial.println();
+            
+            Serial.printf("[SBUS MAP] ");
+            Serial.printf("RX:%.2f RY:%.2f LX:%.2f LY:%.2f | ", 
+                         sbus.stick_right_x, sbus.stick_right_y,
+                         sbus.stick_left_x, sbus.stick_left_y);
+            Serial.printf("K9:%.2f K10:%.2f | ", sbus.knob_ch9, sbus.knob_ch10);
+            Serial.printf("S5:%d S6:%d S7:%d S8:%d\n", 
+                         sbus.switch_ch5, sbus.switch_ch6, sbus.switch_ch7, sbus.switch_ch8);
         }
 
         // 这里的延时比较随意，不影响核心控制

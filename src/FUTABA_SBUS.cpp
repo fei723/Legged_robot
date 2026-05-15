@@ -207,6 +207,48 @@ void FUTABA_SBUS::UpdateChannels(void) {
 
 }
 
+void FUTABA_SBUS::UpdateMappedData(void) {
+    const int16_t SBUS_MIN = 192;
+    const int16_t SBUS_MID = 992;
+    const int16_t SBUS_MAX = 1792;
+    const int16_t SBUS_RANGE = SBUS_MAX - SBUS_MID;
+    
+    // 摇杆映射: 192-1792 -> -1.0 ~ 1.0
+    auto mapToFloat = [SBUS_MID, SBUS_RANGE](int16_t value) -> float {
+        return constrain((float)(value - SBUS_MID) / SBUS_RANGE, -1.0f, 1.0f);
+    };
+    
+    // 旋钮映射: 192-1792 -> 0.0 ~ 1.0
+    auto mapToFloat01 = [SBUS_MIN, SBUS_MAX](int16_t value) -> float {
+        return constrain((float)(value - SBUS_MIN) / (SBUS_MAX - SBUS_MIN), 0.0f, 1.0f);
+    };
+    
+    stick_right_x = mapToFloat(channels[0]);   // CH1
+    stick_right_y = -mapToFloat(channels[1]);  // CH2 (反向，上为正)
+    stick_left_y = -mapToFloat(channels[2]);   // CH3 (反向，上为正)
+    stick_left_x = mapToFloat(channels[3]);    // CH4
+    knob_ch9 = mapToFloat01(channels[8]);      // CH9 (旋钮: 0~1)
+    knob_ch10 = mapToFloat01(channels[9]);     // CH10 (旋钮: 0~1)
+    
+    // 三档拨档映射: 192->0, 992->1, 1792->2
+    auto mapThreeWay = [SBUS_MIN, SBUS_MID, SBUS_MAX](int16_t value) -> uint8_t {
+        if (value < SBUS_MID - 200) return 0;
+        if (value > SBUS_MID + 200) return 2;
+        return 1;
+    };
+    
+    switch_ch5 = mapThreeWay(channels[4]);     // CH5
+    switch_ch8 = mapThreeWay(channels[7]);     // CH8
+    
+    // 两档拨档映射: 192->0, 1792->1
+    auto mapTwoWay = [SBUS_MID](int16_t value) -> uint8_t {
+        return (value > SBUS_MID) ? 1 : 0;
+    };
+    
+    switch_ch6 = mapTwoWay(channels[5]);       // CH6
+    switch_ch7 = mapTwoWay(channels[6]);       // CH7
+}
+
 void FUTABA_SBUS::FeedLine(void){
   if (port.available() > 24){
     while(port.available() > 0){
