@@ -53,7 +53,7 @@ float balance_setpoint = 0.0f;
 float step = 0.005;
 
 // Yaw旋转控制参数
-PIDController yawPID(1.5f, 0.02f, 0.3f, -0.8f, 0.8f);  // yaw控制器：KP适中，加少量I消除静差，D抑制震荡
+PIDController yawPID(1.0f, 0.0f, 0.25f, 0.0f, 0.8f);  // yaw控制器：KP适中，加少量I消除静差，D抑制震荡
 float yaw_setpoint = 0.0f;  // yaw目标角度（度）
 float yaw_max_angle = 30.0f; // 最大旋转角度（度）
 
@@ -205,9 +205,10 @@ void vControlTask(void *pvParameters) {
         // 6. 轮式力矩控制（平衡 + yaw旋转）
         // yaw_torque为正时：左轮减速/右轮加速 → 向右转
         // yaw_torque为负时：左轮加速/右轮减速 → 向左转
-        MultiMotor_SetFootTorque(0, balance_torque + yaw_torque);  // 左轮
-        MultiMotor_SetFootTorque(1, -balance_torque + yaw_torque); // 右轮
-
+        // MultiMotor_SetFootTorque(0, balance_torque + yaw_torque);  // 左轮
+        // MultiMotor_SetFootTorque(1, -balance_torque + yaw_torque); // 右轮
+        MultiMotor_SetFootTorque(0, balance_torque );  // 左轮
+        MultiMotor_SetFootTorque(1, -balance_torque ); // 右轮
         // 7. 电机底层循环 (假设需要频繁调用)
         MultiMotor_ControlLoop();
 
