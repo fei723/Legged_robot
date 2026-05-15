@@ -44,9 +44,80 @@ float gyro_offset_x = 0.0f;
 float gyro_offset_y = 0.0f;
 float gyro_offset_z = 0.0f;
 
+// IMU水平校准参数（用于修正安装角度）
+float pitch_offset = 0.0f;  // 俯仰角偏移（度）
+float roll_offset = 0.0f;   // 横滚角偏移（度）
+
 // 控制参数
 float balance_setpoint = 0.0f;
 float step = 0.005;
+
+// Yaw旋转控制参数
+PIDController yawPID(1.5f, 0.02f, 0.3f, -0.8f, 0.8f);  // yaw控制器：KP适中，加少量I消除静差，D抑制震荡
+float yaw_setpoint = 0.0f;  // yaw目标角度（度）
+float yaw_max_angle = 30.0f; // 最大旋转角度（度）
+
+// ================= IMU自动水平校准函数 =================
+void IMU_AutoCalibrate() {
+    Serial.println("🔧 正在进行IMU自动水平校准...");
+    Serial.println("   请保持平衡车水平静止！");
+    
+    const int CALIBRATION_SAMPLES = 200;  // 采样次数
+    const int DELAY_MS = 10;              // 采样间隔(ms)
+    
+    float ax_sum = 0.0f, ay_sum = 0.0f, az_sum = 0.0f;
+    float gx_sum = 0.0f, gy_sum = 0.0f, gz_sum = 0.0f;
+    
+    // 采集样本
+    for (int i = 0; i < CALIBRATION_SAMPLES; i++) {
+        imu.update();
+        
+        ax_sum += imu.ax;
+        ay_sum += imu.ay;
+        az_sum += imu.az;
+        gx_sum += imu.gx;
+        gy_sum += imu.gy;
+        gz_sum += imu.gz;
+        
+        delay(DELAY_MS);
+        
+        // 显示进度
+        if ((i + 1) % 50 == 0) {
+            Serial.printf("   校准进度: %d/%d\n", i + 1, CALIBRATION_SAMPLES);
+        }
+    }
+    
+    // 计算平均值
+    float ax_avg = ax_sum / CALIBRATION_SAMPLES;
+    float ay_avg = ay_sum / CALIBRATION_SAMPLES;
+    float az_avg = az_sum / CALIBRATION_SAMPLES;
+    float gx_avg = gx_sum / CALIBRATION_SAMPLES;
+    float gy_avg = gy_sum / CALIBRATION_SAMPLES;
+    float gz_avg = gz_sum / CALIBRATION_SAMPLES;
+    
+    // 保存陀螺仪零偏
+    gyro_offset_x = gx_avg;
+    gyro_offset_y = gy_avg;
+    gyro_offset_z = gz_avg;
+    
+    // 根据加速度计计算水平偏移角度（假设静止时Z轴朝上）
+    // 加速度计测量的是重力加速度在各轴的分量
+    // pitch = atan2(ay, az) * 180/PI
+    // roll = atan2(-ax, sqrt(ay^2 + az^2)) * 180/PI
+    float pitch_raw = atan2(ay_avg, az_avg) * (180.0f / M_PI);
+    float roll_raw = atan2(-ax_avg, sqrt(ay_avg * ay_avg + az_avg * az_avg)) * (180.0f / M_PI);
+    
+    // 设置水平偏移（将当前姿态视为水平）
+    pitch_offset = -pitch_raw;
+    roll_offset = -roll_raw;
+    
+    // 打印校准结果
+    Serial.println("📊 校准结果:");
+    Serial.printf("   陀螺仪零偏: Gx=%.2f dps, Gy=%.2f dps, Gz=%.2f dps\n", 
+                  gyro_offset_x, gyro_offset_y, gyro_offset_z);
+    Serial.printf("   水平偏移修正: Pitch=%.2f°, Roll=%.2f°\n", pitch_offset, roll_offset);
+    Serial.println("✅ IMU自动水平校准完成！");
+}
 
 // ================= 任务 1: IMU 采集与解算 (200Hz) =================
 void vImuTask(void *pvParameters) {
@@ -70,7 +141,14 @@ void vImuTask(void *pvParameters) {
 
         // 3. 获取结果并保护共享数据
         if (xSemaphoreTake(xImuMutex, pdMS_TO_TICKS(2)) == pdTRUE) {
-            mahony.getEulerAnglesDegrees(gData.roll, gData.pitch, gData.yaw);
+            float roll_raw, pitch_raw, yaw_raw;
+            mahony.getEulerAnglesDegrees(roll_raw, pitch_raw, yaw_raw);
+            
+            // 应用水平偏移修正（消除安装角度误差）
+            gData.roll = roll_raw + roll_offset;
+            gData.pitch = pitch_raw + pitch_offset;
+            gData.yaw = yaw_raw;
+            
             gData.ax = imu.ax;
             gData.ay = imu.ay;
             gData.az = imu.az;
@@ -90,11 +168,13 @@ void vControlTask(void *pvParameters) {
     float left_angle[2];
     float right_angle[2];
     float currentPitch = 0.0f;
+    float currentYaw = 0.0f;
 
     for (;;) {
         // 1. 获取最新姿态 (加锁读取)
         if (xSemaphoreTake(xImuMutex, pdMS_TO_TICKS(2)) == pdTRUE) {
             currentPitch = gData.pitch;
+            currentYaw = gData.yaw;
             xSemaphoreGive(xImuMutex);
         }
 
@@ -103,28 +183,35 @@ void vControlTask(void *pvParameters) {
         float pitch_error = balance_setpoint - currentPitch;
         float balance_torque = balancePID.compute(pitch_error, 0.01f);
 
-        // 3. 逆运动学解算
+        // 3. Yaw旋转 PID 控制
+        // yaw_error: 当前yaw角度与目标角度的偏差
+        float yaw_error = yaw_setpoint - currentYaw;
+        // 处理角度环绕（-180~180度）
+        if (yaw_error > 180.0f) yaw_error -= 360.0f;
+        if (yaw_error < -180.0f) yaw_error += 360.0f;
+        // 计算yaw控制输出（用于控制左右轮差速）
+        float yaw_torque = yawPID.compute(yaw_error, 0.01f);
+
+        // 4. 逆运动学解算
         // 读取当前的目标值（这些值由通信任务修改，基本类型读写是原子的，或者你也可以加锁）
         RightInverseKinematics(gData.targetX, gData.targetY, gData.targetPitch, right_angle);
         LeftInverseKinematics(gData.targetX, gData.targetY, gData.targetPitch, left_angle);
-        // 4. 下发控制指令
+        // 5. 下发控制指令
         MultiMotor_SetTargetPos(0, left_angle[0]);
         MultiMotor_SetTargetPos(1, left_angle[1]);
         MultiMotor_SetTargetPos(2, right_angle[0]);
         MultiMotor_SetTargetPos(3, right_angle[1]);
-        // MultiMotor_SetTargetPos(0, 0);
-        // MultiMotor_SetTargetPos(1, 0);
-        // MultiMotor_SetTargetPos(2, 0);
-        // MultiMotor_SetTargetPos(3, 0);
 
-        //  轮式力矩控制
-        MultiMotor_SetFootTorque(0, balance_torque);
-        MultiMotor_SetFootTorque(1, -balance_torque);
+        // 6. 轮式力矩控制（平衡 + yaw旋转）
+        // yaw_torque为正时：左轮减速/右轮加速 → 向右转
+        // yaw_torque为负时：左轮加速/右轮减速 → 向左转
+        MultiMotor_SetFootTorque(0, balance_torque + yaw_torque);  // 左轮
+        MultiMotor_SetFootTorque(1, -balance_torque + yaw_torque); // 右轮
 
-        // 5. 电机底层循环 (假设需要频繁调用)
+        // 7. 电机底层循环 (假设需要频繁调用)
         MultiMotor_ControlLoop();
 
-        // 6. 精准延时
+        // 8. 精准延时
         vTaskDelayUntil(&xLastWakeTime, xFrequency);
     }
 }
@@ -172,6 +259,11 @@ void vCommTask(void *pvParameters) {
                 MultiMotor_DisableAllFootMotors();
                 foot_motors_enabled = false;
             }
+            
+            // CH1右摇杆左右控制Yaw旋转
+            // stick_right_x: -1.0(左) ~ 1.0(右)
+            // 映射到目标yaw角度: -yaw_max_angle ~ yaw_max_angle
+            yaw_setpoint = sbus.stick_right_x * yaw_max_angle;
         }
 
         // --- 处理串口命令 ---
@@ -218,22 +310,22 @@ void vCommTask(void *pvParameters) {
         }
 
         // --- 定时打印姿态数据 (20Hz) ---
-        // if (xTaskGetTickCount() - xLastPrintTime > pdMS_TO_TICKS(50)) {
-        //     xLastPrintTime = xTaskGetTickCount();
+        if (xTaskGetTickCount() - xLastPrintTime > pdMS_TO_TICKS(50)) {
+            xLastPrintTime = xTaskGetTickCount();
             
-        //     // 读取姿态用于打印 (加锁)
-        //     float r, p, y;
-        //     if (xSemaphoreTake(xImuMutex, pdMS_TO_TICKS(2)) == pdTRUE) {
-        //         r = gData.roll;
-        //         p = gData.pitch;
-        //         y = gData.yaw;
-        //         xSemaphoreGive(xImuMutex);
-        //     } else {
-        //         r=p=y=0; // 获取失败给个默认值
-        //     }
+            // 读取姿态用于打印 (加锁)
+            float r, p, y;
+            if (xSemaphoreTake(xImuMutex, pdMS_TO_TICKS(2)) == pdTRUE) {
+                r = gData.roll;
+                p = gData.pitch;
+                y = gData.yaw;
+                xSemaphoreGive(xImuMutex);
+            } else {
+                r=p=y=0; // 获取失败给个默认值
+            }
 
-        //     Serial.printf("[IMU] Roll:%.2f, Pitch:%.2f, Yaw:%.2f\n", r, p, y);
-        // }
+            Serial.printf("[IMU] Roll:%.2f, Pitch:%.2f, Yaw:%.2f\n", r, p, y);
+        }
 
         // --- 定时打印 SBUS 数据 (10Hz) ---
         // if (xTaskGetTickCount() - xLastSbusPrintTime > pdMS_TO_TICKS(100)) {
@@ -271,6 +363,9 @@ void setup() {
         Serial.println("IMU Init Fail!");
         while (1);
     }
+    
+    // IMU自动水平校准（开机时执行一次）
+    IMU_AutoCalibrate();
     
     // 初始化电机
     MultiMotor_Init();

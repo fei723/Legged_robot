@@ -119,7 +119,8 @@ void MultiMotor_Init() {
         MWRegisterMotor(footCfg.accessInfo);
         MWClearErrors(footCfg.busId, footCfg.motorId);
         // MWSetLinearCount(footCfg.busId, footCfg.motorId, 0);
-        MWSetAxisState(footCfg.busId, footCfg.motorId, MW_AXIS_STATE_CLOSED_LOOP_CONTROL);
+        // 上电时脚电机设置为IDLE失能状态，等待拨档使能
+        MWSetAxisState(footCfg.busId, footCfg.motorId, MW_AXIS_STATE_IDLE);
         MWSetControllerMode(footCfg.busId, footCfg.motorId, MW_TORQUE_CONTROL, MW_DIRECT_CONTROL_INPUT);
         
         footRt.target_torque = 0.0;
